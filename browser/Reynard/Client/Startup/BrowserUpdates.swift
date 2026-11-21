@@ -25,8 +25,9 @@ final class BrowserUpdates: NSObject {
         super.init()
         
         guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-        let sideloadIPA = docs.appendingPathComponent("Reynard.ipa")
-        try? FileManager.default.removeItem(at: sideloadIPA)
+        for name in ["Reynard.ipa", "Reynard-TrollStore.tipa", "Reynard-Jailbroken.ipa"] {
+            try? FileManager.default.removeItem(at: docs.appendingPathComponent(name))
+        }
         
         fetchUpdates()
     }

@@ -69,7 +69,7 @@ final class UpdatesSettingsSection {
     }
     
     func trollStoreFooterView() -> UIView {
-        return footerView(text: NSLocalizedString("Make sure TrollStore's URL Scheme is enabled.", comment: ""))
+        return footerView(text: NSLocalizedString("The update downloads in Reynard, then opens in TrollStore from the share sheet.", comment: ""))
     }
     
     func unsupportedUpdatesFooterView() -> UIView {
@@ -136,17 +136,16 @@ final class UpdatesSettingsSection {
                 of: "Reynard.ipa",
                 with: packageFileName
             )
-            // Encode "&" and "=" too: the Redval share URL has its own query, which must stay inside url=.
-            var unreserved = CharacterSet.alphanumerics
-            unreserved.insert(charactersIn: "-._~")
-            let encodedPackageURLString = trollStorePackageURLString.addingPercentEncoding(withAllowedCharacters: unreserved) ??
-            trollStorePackageURLString
-            
-            if let schemeURL = URL(string: "apple-magnifier://install?url=" + encodedPackageURLString),
-               UIApplication.shared.canOpenURL(schemeURL) {
-                UIApplication.shared.open(schemeURL)
-                return
-            }
+            // TrollStore's own URL install (apple-magnifier://install?url=) failed on the phone with
+            // NSPOSIXErrorDomain 2 inside TrollStore's download task. Reynard downloads the package
+            // itself and TrollStore installs it from the share sheet, from a local file.
+            downloadUpdate(
+                from: URL(string: trollStorePackageURLString) ?? packageURL,
+                fileName: packageFileName,
+                expectedSize: expectedSize,
+                message: NSLocalizedString("When the download finishes, choose TrollStore in the share sheet to install the update.", comment: ""),
+                viewController: viewController
+            )
         } else {
             downloadUpdate(
                 from: packageURL,
