@@ -1626,7 +1626,34 @@ extension TabManagerImplementation: NavigationDelegate {
     }
     
     func onSubframeLoadRequest(session: GeckoSession, request: LoadRequest) async -> AllowOrDeny {
+        // DataDome bot checks load their challenge in a frame from captcha-delivery.com. They block
+        // the Safari user agent on a Gecko engine; the Firefox user agent passes.
+        if let host = DomainMatcher.host(from: request.uri),
+           DomainMatcher.matches(host: host, domain: "captcha-delivery.com") {
+            await MainActor.run { useFirefoxUserAgentAfterBotCheck(in: session) }
+        }
         return .allow
+    }
+
+    /// Adds the tab's site to the Firefox user agent sites (Settings > Compatibility > User agent
+    /// overrides), clears its cookies (the bot cookie remembers the blocked browser) and reloads.
+    /// Once per site: a site already on the list is left alone, so a check that still fails can't loop.
+    @MainActor
+    private func useFirefoxUserAgentAfterBotCheck(in session: GeckoSession) {
+        guard !Prefs.CompatibilitySettings.useAndroidUserAgent,
+              let location = tabLocation(for: session) else { return }
+        let tab = tabs(for: location.mode)[location.index]
+        guard let url = tab.url, var host = DomainMatcher.host(from: url) else { return }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        var domains = Prefs.CompatibilitySettings.androidUserAgentDomains
+        guard !domains.contains(where: { DomainMatcher.matches(host: host, domain: $0) }) else { return }
+        domains.append(host)
+        Prefs.CompatibilitySettings.androidUserAgentDomains = domains
+        Task { @MainActor in
+            try? await GeckoStorageController.clearData(forHost: host, flags: GeckoStorageClearFlags.cookies)
+            sessionManager.updateSettings(of: tab.session, for: url, tabID: tab.id)
+            tab.session.reload()
+        }
     }
     
     func onLoadError(session: GeckoSession, error: WebRequestError) -> String? {
