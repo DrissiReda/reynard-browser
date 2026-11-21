@@ -85,7 +85,10 @@ final class TabManagerImplementation: NSObject, TabManager {
         self.faviconStore = faviconStore
         self.historyStore = historyStore
         super.init()
-        
+        sessionManager.trackingProtection.onBotCheck = { [weak self] session in
+            self?.useFirefoxUserAgentAfterBotCheck(in: session)
+        }
+
         networkMonitor.start(queue: .global(qos: .utility))
         NotificationCenter.default.addObserver(forName: .appleSSOFinished, object: nil, queue: .main) { [weak self] note in
             self?.appleSSOPopupFinished(handled: note.userInfo?["handled"] as? Bool ?? false)
@@ -1626,19 +1629,13 @@ extension TabManagerImplementation: NavigationDelegate {
     }
     
     func onSubframeLoadRequest(session: GeckoSession, request: LoadRequest) async -> AllowOrDeny {
-        // DataDome bot checks load their challenge in a frame from captcha-delivery.com. They block
-        // the Safari user agent on a Gecko engine; the Firefox user agent passes.
-        if let host = DomainMatcher.host(from: request.uri),
-           DomainMatcher.matches(host: host, domain: "captcha-delivery.com") {
-            await MainActor.run { useFirefoxUserAgentAfterBotCheck(in: session) }
-        }
         return .allow
     }
 
-    /// Adds the tab's site to the Firefox user agent sites (Settings > Compatibility > User agent
+    /// A bot check (DataDome) blocks the Safari user agent on a Gecko engine; the Firefox user
+    /// agent passes. Adds the tab's site to the Firefox user agent sites (Settings > Compatibility > User agent
     /// overrides), clears its cookies (the bot cookie remembers the blocked browser) and reloads.
     /// Once per site: a site already on the list is left alone, so a check that still fails can't loop.
-    @MainActor
     private func useFirefoxUserAgentAfterBotCheck(in session: GeckoSession) {
         guard !Prefs.CompatibilitySettings.useAndroidUserAgent,
               let location = tabLocation(for: session) else { return }

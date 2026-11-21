@@ -22,10 +22,13 @@ public struct BlockedTracker {
 
 public protocol ContentBlockingDelegate: AnyObject {
     func contentBlockingDelegate(_ session: GeckoSession, blocked tracker: BlockedTracker)
+    /// Every content blocking event, blocked or not: a third-party URI the page loaded.
+    func contentBlockingDelegate(_ session: GeckoSession, contentFrom uri: String)
 }
 
 public extension ContentBlockingDelegate {
     func contentBlockingDelegate(_ session: GeckoSession, blocked tracker: BlockedTracker) {}
+    func contentBlockingDelegate(_ session: GeckoSession, contentFrom uri: String) {}
 }
 
 private enum ContentBlockingEvents: String {
@@ -38,6 +41,9 @@ func newContentBlockingHandler(_ session: GeckoSession) -> GeckoSessionHandler {
         events: [ContentBlockingEvents.blocked.rawValue],
         session: session
     ) { @MainActor session, delegate, _, message in
+        if let uri = message?["uri"] as? String {
+            (delegate as? ContentBlockingDelegate)?.contentBlockingDelegate(session, contentFrom: uri)
+        }
         guard let tracker = BlockedTracker(message: message) else {
             return nil
         }
