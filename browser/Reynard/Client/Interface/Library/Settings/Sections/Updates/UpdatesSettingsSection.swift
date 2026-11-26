@@ -69,7 +69,7 @@ final class UpdatesSettingsSection {
     }
     
     func trollStoreFooterView() -> UIView {
-        return footerView(text: NSLocalizedString("The update downloads in Reynard, then opens in TrollStore from the share sheet.", comment: ""))
+        return footerView(text: NSLocalizedString("The update downloads in Reynard, then TrollStore installs it.", comment: ""))
     }
     
     func unsupportedUpdatesFooterView() -> UIView {
@@ -138,12 +138,13 @@ final class UpdatesSettingsSection {
             )
             // TrollStore's own URL install (apple-magnifier://install?url=) failed on the phone with
             // NSPOSIXErrorDomain 2 inside TrollStore's download task. Reynard downloads the package
-            // itself and TrollStore installs it from the share sheet, from a local file.
+            // itself and hands the local file to TrollStore.
             downloadUpdate(
                 from: URL(string: trollStorePackageURLString) ?? packageURL,
                 fileName: packageFileName,
                 expectedSize: expectedSize,
-                message: NSLocalizedString("When the download finishes, choose TrollStore in the share sheet to install the update.", comment: ""),
+                message: NSLocalizedString("When the download finishes, TrollStore opens and installs the update.", comment: ""),
+                opensInTrollStore: true,
                 viewController: viewController
             )
         } else {
@@ -162,15 +163,13 @@ final class UpdatesSettingsSection {
         fileName: String,
         expectedSize: Int?,
         message: String,
+        opensInTrollStore: Bool = false,
         viewController: UIViewController
     ) {
-        guard let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            return
-        }
-        
-        let destinationURL = documentsURL.appendingPathComponent(fileName)
+        // Temporary directory: the package is not kept (BrowserUpdates also deletes it at launch).
+        let destinationURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
         if isDownloadedUpdateCurrent(at: destinationURL, expectedSize: expectedSize) {
-            shareDownloadedUpdate(at: destinationURL, from: viewController)
+            installDownloadedUpdate(at: destinationURL, opensInTrollStore: opensInTrollStore, from: viewController)
             return
         }
         
@@ -181,6 +180,16 @@ final class UpdatesSettingsSection {
         
         let session = URLSession(configuration: .default)
         let task = session.downloadTask(with: url) { [weak self, weak viewController, weak alert] location, _, error in
+            // The system deletes `location` when this handler returns: move it before going async.
+            let moveError: Error? = location.flatMap { location in
+                try? FileManager.default.removeItem(at: destinationURL)
+                do {
+                    try FileManager.default.moveItem(at: location, to: destinationURL)
+                    return nil
+                } catch {
+                    return error
+                }
+            }
             DispatchQueue.main.async {
                 guard let self,
                       let viewController,
@@ -191,7 +200,7 @@ final class UpdatesSettingsSection {
                 self.updateProgressObservation = nil
                 self.activeUpdateTask = nil
                 
-                if let error {
+                if let error = error ?? moveError {
                     let nsError = error as NSError
                     guard nsError.domain != NSURLErrorDomain || nsError.code != NSURLErrorCancelled else {
                         return
@@ -203,14 +212,12 @@ final class UpdatesSettingsSection {
                     return
                 }
                 
-                guard let location else {
+                guard location != nil else {
                     return
                 }
                 
-                try? FileManager.default.removeItem(at: destinationURL)
-                try? FileManager.default.moveItem(at: location, to: destinationURL)
                 SettingsViewUtils.dismissPresentedAlert(alert, from: viewController) {
-                    self.shareDownloadedUpdate(at: destinationURL, from: viewController)
+                    self.installDownloadedUpdate(at: destinationURL, opensInTrollStore: opensInTrollStore, from: viewController)
                 }
             }
         }
@@ -247,6 +254,39 @@ final class UpdatesSettingsSection {
         }
         
         return cachedSize.int64Value == Int64(expectedSize)
+    }
+    
+    private func installDownloadedUpdate(at updateFileURL: URL, opensInTrollStore: Bool, from viewController: UIViewController) {
+        if opensInTrollStore, openInTrollStore(updateFileURL) {
+            return
+        }
+        shareDownloadedUpdate(at: updateFileURL, from: viewController)
+    }
+    
+    /// Opens the package in TrollStore directly, like "Open in" from the share sheet,
+    /// through the private LSApplicationWorkspace. False when TrollStore is missing.
+    private func openInTrollStore(_ fileURL: URL) -> Bool {
+        guard let workspaceClass = NSClassFromString("LSApplicationWorkspace") as? NSObject.Type,
+              let workspace = workspaceClass.perform(NSSelectorFromString("defaultWorkspace"))?.takeUnretainedValue() as? NSObject else {
+            return false
+        }
+        let isInstalledSelector = NSSelectorFromString("applicationIsInstalled:")
+        let openSelector = NSSelectorFromString("operationToOpenResource:usingApplication:userInfo:")
+        guard workspace.responds(to: isInstalledSelector), workspace.responds(to: openSelector) else {
+            return false
+        }
+        typealias IsInstalled = @convention(c) (NSObject, Selector, NSString) -> Bool
+        typealias OpenResource = @convention(c) (NSObject, Selector, NSURL, NSString, NSDictionary?) -> Unmanaged<Operation>?
+        let isInstalled = unsafeBitCast(workspace.method(for: isInstalledSelector), to: IsInstalled.self)
+        let openResource = unsafeBitCast(workspace.method(for: openSelector), to: OpenResource.self)
+        for bundleID in ["com.opa334.TrollStore", "com.opa334.TrollStoreLite"] where isInstalled(workspace, isInstalledSelector, bundleID as NSString) {
+            guard let operation = openResource(workspace, openSelector, fileURL as NSURL, bundleID as NSString, nil)?.takeUnretainedValue() else {
+                continue
+            }
+            operation.start()
+            return true
+        }
+        return false
     }
     
     private func shareDownloadedUpdate(at updateFileURL: URL, from viewController: UIViewController) {

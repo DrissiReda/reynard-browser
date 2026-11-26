@@ -24,9 +24,13 @@ final class BrowserUpdates: NSObject {
     private override init() {
         super.init()
         
-        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-        for name in ["Reynard.ipa", "Reynard-TrollStore.tipa", "Reynard-Jailbroken.ipa"] {
-            try? FileManager.default.removeItem(at: docs.appendingPathComponent(name))
+        // Update packages from a previous install (Documents in older builds, now the temporary directory).
+        let fileManager = FileManager.default
+        let folders = [fileManager.temporaryDirectory] + fileManager.urls(for: .documentDirectory, in: .userDomainMask)
+        for folder in folders {
+            for name in ["Reynard.ipa", "Reynard-TrollStore.tipa", "Reynard-Jailbroken.ipa"] {
+                try? fileManager.removeItem(at: folder.appendingPathComponent(name))
+            }
         }
         
         fetchUpdates()
