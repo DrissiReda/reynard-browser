@@ -1,8 +1,40 @@
 diff --git a/dom/base/Navigator.cpp b/dom/base/Navigator.cpp
-index 2019f1f1ab16..6b306469362b 100644
+index 2019f1f1ab16..e2738ea594a2 100644
 --- a/dom/base/Navigator.cpp
 +++ b/dom/base/Navigator.cpp
-@@ -311,6 +311,19 @@ void Navigator::GetAppCodeName(nsAString& aAppCodeName, ErrorResult& aRv) {
+@@ -273,7 +273,17 @@ void Navigator::Invalidate() {
+ 
+ void Navigator::GetUserAgent(nsACString& aUserAgent, CallerType aCallerType,
+                              ErrorResult& aRv) const {
+-  if (nsIDocShell* docshell = mWindow->GetDocShell()) {
++  // Extensions pick their Firefox code path from the user agent (Bitwarden's
++  // inline menu, for example). Content scripts and extension pages get the
++  // default Firefox user agent; the page keeps the tab's custom one.
++  bool fromExtension =
++      nsContentUtils::GetCurrentJSContext() &&
++      nsContentUtils::SubjectPrincipal()->GetIsAddonOrExpandedAddonPrincipal();
++  if (Document* doc = mWindow->GetExtantDoc()) {
++    fromExtension |= doc->NodePrincipal()->GetIsAddonOrExpandedAddonPrincipal();
++  }
++  nsIDocShell* docshell = fromExtension ? nullptr : mWindow->GetDocShell();
++  if (docshell) {
+     docshell->GetBrowsingContext()->GetCustomUserAgent(aUserAgent);
+     if (!aUserAgent.IsEmpty()) {
+       return;
+@@ -281,9 +291,10 @@ void Navigator::GetUserAgent(nsACString& aUserAgent, CallerType aCallerType,
+   }
+ 
+   nsCOMPtr<Document> doc = mWindow->GetExtantDoc();
++  // Without a window, the document's User-Agent header (the override) is not copied.
+   nsresult rv = GetUserAgent(
+-      mWindow, doc, aCallerType == CallerType::System ? Some(false) : Nothing(),
+-      aUserAgent);
++      fromExtension ? nullptr : mWindow.get(), doc,
++      aCallerType == CallerType::System ? Some(false) : Nothing(), aUserAgent);
+   if (NS_WARN_IF(NS_FAILED(rv))) {
+     aRv.Throw(rv);
+   }
+@@ -311,6 +322,19 @@ void Navigator::GetAppCodeName(nsAString& aAppCodeName, ErrorResult& aRv) {
  
  void Navigator::GetAppVersion(nsAString& aAppVersion, CallerType aCallerType,
                                ErrorResult& aRv) const {
@@ -22,7 +54,7 @@ index 2019f1f1ab16..6b306469362b 100644
    nsCOMPtr<Document> doc = mWindow->GetExtantDoc();
  
    nsresult rv = GetAppVersion(
-@@ -451,6 +464,19 @@ void Navigator::GetPlatform(nsAString& aPlatform, CallerType aCallerType,
+@@ -451,6 +475,19 @@ void Navigator::GetPlatform(nsAString& aPlatform, CallerType aCallerType,
  
  void Navigator::GetOscpu(nsAString& aOSCPU, CallerType aCallerType,
                           ErrorResult& aRv) const {
@@ -42,7 +74,7 @@ index 2019f1f1ab16..6b306469362b 100644
    if (aCallerType != CallerType::System) {
      // If fingerprinting resistance is on, we will spoof this value. See
      // nsRFPService.h for details about spoofed values.
-@@ -614,6 +640,19 @@ bool Navigator::OnLine() {
+@@ -614,6 +651,19 @@ bool Navigator::OnLine() {
  
  void Navigator::GetBuildID(nsAString& aBuildID, CallerType aCallerType,
                             ErrorResult& aRv) const {
@@ -62,7 +94,7 @@ index 2019f1f1ab16..6b306469362b 100644
    if (aCallerType != CallerType::System) {
      // If fingerprinting resistance is on, we will spoof this value. See
      // nsRFPService.h for details about spoofed values.
-@@ -2055,6 +2094,18 @@ void Navigator::ClearPlatformCache() {
+@@ -2055,6 +2105,18 @@ void Navigator::ClearPlatformCache() {
    Navigator_Binding::ClearCachedPlatformValue(this);
  }
  
@@ -81,7 +113,7 @@ index 2019f1f1ab16..6b306469362b 100644
  void Navigator::ClearLanguageCache() {
    Navigator_Binding::ClearCachedLanguageValue(this);
    Navigator_Binding::ClearCachedLanguagesValue(this);
-@@ -2084,6 +2135,8 @@ nsresult Navigator::GetPlatform(nsAString& aPlatform, Document* aCallerDoc,
+@@ -2084,6 +2146,8 @@ nsresult Navigator::GetPlatform(nsAString& aPlatform, Document* aCallerDoc,
  #elif defined(XP_MACOSX)
    // Always return "MacIntel", even on ARM64 macOS like Safari does.
    aPlatform.AssignLiteral("MacIntel");
