@@ -310,7 +310,7 @@ extension BrowserViewController: TabSessionHandlerDelegate {
         }
         let name = (response.filename ?? URL(string: response.url)?.lastPathComponent ?? "").lowercased()
         if response.mimeType?.lowercased() == "application/vnd.apple.pkpass" || name.hasSuffix(".pkpass") {
-            _ = DownloadStore.shared.startDownload(download)
+            _ = DownloadStore.shared.startDownload(download, initiatorID: downloadsCoordinator.initiatorID)
             return true
         }
         return await downloadsCoordinator.confirm(download)

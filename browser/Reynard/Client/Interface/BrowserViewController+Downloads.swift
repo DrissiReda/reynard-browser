@@ -46,6 +46,7 @@ extension BrowserViewController: DownloadsCoordinatorDelegate {
         AlertPresenter.show(
             title: String(format: NSLocalizedString("\"%@\" Downloaded", comment: "File name"), fileURL.lastPathComponent),
             message: nil,
+            in: view.window,
             buttons: [
                 AlertPresenter.Button(title: NSLocalizedString("Save to Files", comment: "")) { [weak self] in
                     self?.topmostPresenter.presentSaveToFiles(fileURL)

@@ -23,7 +23,7 @@ final class DownloadsCoordinator {
     }
     
     private weak var delegate: DownloadsCoordinatorDelegate?
-    private let initiatorID = UUID()
+    let initiatorID = UUID()
     private var confirmationQueue: [ConfirmationRequest] = []
     private var isShowingConfirmationAlert = false
     private var storeObserver: NSObjectProtocol?
