@@ -21,6 +21,7 @@ extension Notification.Name {
     static let downloadStoreDidChange = Notification.Name("DownloadStore.DidChange")
     static let downloadStoreDidStartDownload = Notification.Name("DownloadStore.DidStartDownload")
     static let downloadStoreDidFinishLastDownload = Notification.Name("DownloadStore.DidFinishLastDownload")
+    static let downloadStoreDidCompleteDownload = Notification.Name("DownloadStore.DidCompleteDownload")
     static let historyStoreDidChange = Notification.Name("HistoryStore.DidChange")
     static let frequentSitesDidChange = Notification.Name("HistoryStore.FrequentSitesDidChange")
     static let recentlyClosedTabsDidChange = Notification.Name("TabManagementStore.RecentlyClosedTabsDidChange")
