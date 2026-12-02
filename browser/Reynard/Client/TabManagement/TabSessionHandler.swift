@@ -276,6 +276,7 @@ extension TabSessionHandler: ContentDelegate {
               let url = URLUtils.webURL(from: tab.url) else {
             return
         }
+        tab.webAppManifest = manifest as? [String: Any]
         
         resolveFavicon(for: url) { [faviconStore] in
             await faviconStore.favicon(for: url, webAppManifest: manifest)
@@ -332,6 +333,17 @@ extension TabSessionHandler: NavigationDelegate {
         }
         
         sessionManager.universalLinkManager.didCommitNavigation(in: session)
+        if let committedURL = engineURL.flatMap(URL.init(string:)) {
+            Task { @MainActor [sessionManager] in
+                guard await sessionManager.universalLinkManager.handoffCommittedPage(committedURL, in: session) else {
+                    return
+                }
+                // The app has the page now; the tab returns to where the link was tapped.
+                if tab.state.navigationState.canGoBack {
+                    session.goBack(userInteraction: false)
+                }
+            }
+        }
         
         if let normalizedURL,
            !normalizedURL.isEmpty {
