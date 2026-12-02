@@ -15,8 +15,10 @@ final class BrowserWindow {
         return rootViewController.contentBrowserViewController
     }
     
-    init(windowScene: UIWindowScene, startup: TabStartup) {
-        rootViewController = BrowserViewController(startup: startup)
+    /// A web app window (home screen web clip) passes its id and start URL and gets no startup:
+    /// its single tab is not persisted.
+    init(windowScene: UIWindowScene, startup: TabStartup?, webAppID: String? = nil, startURL: URL? = nil) {
+        rootViewController = BrowserViewController(startup: startup, webAppID: webAppID, startURL: startURL)
         rootViewController.sessionManager.setApplicationForeground(windowScene.activationState != .background)
         
         let window = InteractionTrackingWindow(windowScene: windowScene)
@@ -59,6 +61,14 @@ final class BrowserWindow {
             rootViewController.loadViewIfNeeded()
             rootViewController.sidebarCoordinator.loadContentIfNeeded()
             rootViewController.sidebarCoordinator.openExternalURL(url)
+        }
+    }
+    
+    func openWebApp(_ url: URL) {
+        DispatchQueue.main.async { [self] in
+            rootViewController.loadViewIfNeeded()
+            rootViewController.sidebarCoordinator.loadContentIfNeeded()
+            browser.openWebApp(url)
         }
     }
 }
