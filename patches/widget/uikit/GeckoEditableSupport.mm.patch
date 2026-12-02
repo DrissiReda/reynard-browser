@@ -3,7 +3,7 @@ new file mode 100644
 index 000000000000..bbf470155ef7
 --- /dev/null
 +++ b/widget/uikit/GeckoEditableSupport.mm
-@@ -0,0 +1,4351 @@
+@@ -0,0 +1,4381 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -4226,6 +4226,33 @@ index 000000000000..bbf470155ef7
 +  [mEditable.mAutofillField release];
 +}
 +
++// Autocomplete token -> UIKit content type for contact, address and card
++// fields, so the keyboard offers AutoFill Contact like Safari.
++static UITextContentType ContactTextContentType(id aToken) {
++  if (![aToken isKindOfClass:[NSString class]]) {
++    return nil;
++  }
++  static NSDictionary<NSString*, UITextContentType>* types = @{
++    @"name" : UITextContentTypeName,
++    @"cc-name" : UITextContentTypeName,
++    @"given-name" : UITextContentTypeGivenName,
++    @"family-name" : UITextContentTypeFamilyName,
++    @"email" : UITextContentTypeEmailAddress,
++    @"tel" : UITextContentTypeTelephoneNumber,
++    @"tel-national" : UITextContentTypeTelephoneNumber,
++    @"street-address" : UITextContentTypeFullStreetAddress,
++    @"address-line1" : UITextContentTypeStreetAddressLine1,
++    @"address-line2" : UITextContentTypeStreetAddressLine2,
++    @"address-level2" : UITextContentTypeAddressCity,
++    @"address-level1" : UITextContentTypeAddressState,
++    @"postal-code" : UITextContentTypePostalCode,
++    @"country-name" : UITextContentTypeCountryName,
++    @"organization" : UITextContentTypeOrganizationName,
++    @"cc-number" : UITextContentTypeCreditCardNumber,
++  };
++  return types[aToken];
++}
++
 +- (void)updateAutofillField:(NSDictionary*)aField {
 +  NSMutableDictionary* field = nil;
 +  if (aField[@"uuid"]) {
@@ -4242,6 +4269,9 @@ index 000000000000..bbf470155ef7
 +          [aField[@"credentialRole"] isEqual:@"username"]
 +              ? UITextContentTypeUsername
 +              : UITextContentTypePassword;
++    } else if (UITextContentType type =
++                   ContactTextContentType(aField[@"contentType"])) {
++      field[@"textContentType"] = type;
 +    }
 +  }
 +
