@@ -236,6 +236,7 @@ final class DownloadManager {
             )
             DownloadStore.shared.markUnviewed(id: active.id, initiatorID: active.initiatorID)
             self.postDidChange()
+            self.postDidComplete(active.destinationURL, initiatorID: active.initiatorID)
         }
     }
     
@@ -534,6 +535,7 @@ final class DownloadManager {
         )
         DownloadStore.shared.markUnviewed(id: download.id, initiatorID: download.initiatorID)
         postDidChange()
+        postDidComplete(download.destinationURL, initiatorID: download.initiatorID)
     }
     
     private func failDownloadLocked(_ download: FetchDownload, run: Int) {
@@ -705,6 +707,16 @@ final class DownloadManager {
     private func postDidChange() {
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: .downloadStoreDidChange, object: self)
+        }
+    }
+    
+    private func postDidComplete(_ fileURL: URL, initiatorID: UUID) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(
+                name: .downloadStoreDidCompleteDownload,
+                object: self,
+                userInfo: ["fileURL": fileURL, "initiatorID": initiatorID]
+            )
         }
     }
     
