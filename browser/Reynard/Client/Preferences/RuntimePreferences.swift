@@ -55,6 +55,22 @@ enum RuntimePreferences {
             ])
         }
         
+        // No web push / web notifications (battery)
+        GeckoRuntime.setDefaultPrefs([
+            "dom.push.enabled": false,
+            "dom.webnotifications.enabled": false
+        ])
+        
+        // Battery: no speculative network work, or telemetry
+        GeckoRuntime.setDefaultPrefs([
+            "network.dns.disablePrefetch": true,
+            "network.prefetch-next": false,
+            "network.http.speculative-parallel-limit": 0,
+            "network.connectivity-service.enabled": false,
+            "toolkit.telemetry.enabled": false,
+            "datareporting.policy.dataSubmissionEnabled": false
+        ])
+        
         // HTTPS-only mode
         HTTPSOnlyModePolicyController.applyHTTPSOnlyMode()
         
