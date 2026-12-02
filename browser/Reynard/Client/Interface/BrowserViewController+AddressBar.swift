@@ -39,6 +39,7 @@ extension BrowserViewController: AddressBarDelegate, AddressBarGestureDelegate {
         addonCoordinator.prepareMenuIcons()
         updateAddressBarMenu()
         refreshAddressBarAudioButton()
+        refreshAppLinkBanner()
     }
     
     func updateAddressBarMenu() {
