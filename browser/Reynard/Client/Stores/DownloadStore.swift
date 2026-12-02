@@ -263,9 +263,10 @@ final class DownloadStore: NSObject {
             return nil
         }
         
-        let fileName = sanitizedFileName(
+        let fileName = resolvedFileName(
             suggestedFileName: response.filename,
-            sourceURL: sourceURL
+            sourceURL: sourceURL,
+            mimeType: response.mimeType
         )
         let controls = CapturedDownloadControls(
             cancel: response.cancel,
@@ -1040,6 +1041,7 @@ final class DownloadStore: NSObject {
         )
         unviewedDownloadInitiatorIDs[active.id] = active.initiatorID
         postDidChange()
+        postDidComplete(active.destinationURL)
     }
     
     private func updateCapturedProgress(_ active: CapturedDownload, bytesReceived: Int64) {
@@ -1096,6 +1098,7 @@ final class DownloadStore: NSObject {
                 makePersistedEntry(for: active, state: .completed, fileSize: fileSize)
             )
             unviewedDownloadInitiatorIDs[active.id] = active.initiatorID
+            postDidComplete(active.destinationURL)
         } catch {
             try? fileManager.removeItem(at: temporaryLocation)
             storePersistedEntryLocked(
@@ -1163,6 +1166,16 @@ final class DownloadStore: NSObject {
     private func postDidChange() {
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: .downloadStoreDidChange, object: self)
+        }
+    }
+    
+    private func postDidComplete(_ fileURL: URL) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(
+                name: .downloadStoreDidCompleteDownload,
+                object: self,
+                userInfo: ["fileURL": fileURL]
+            )
         }
     }
     
