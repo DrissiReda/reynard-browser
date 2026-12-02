@@ -58,7 +58,7 @@ final class SettingsViewController: SettingsTableViewController {
         var hiddenSections: Set<Section> = []
         let unsandboxed = getEntitlementValue("com.apple.private.security.no-sandbox")
         
-        if !BrowserUpdates.shared.hasUpdate {
+        if updatesSection.rowCount(allowUpdate: allowUpdate) == 0 {
             hiddenSections.insert(.updates)
         }
         
@@ -197,6 +197,9 @@ final class SettingsViewController: SettingsTableViewController {
     override func sectionText(for section: Int) -> SettingsSectionText {
         guard displayedSections.indices.contains(section) else {
             return SettingsSectionText()
+        }
+        if displayedSections[section] == .updates, !BrowserUpdates.shared.hasUpdate {
+            return SettingsSectionText(headerTitle: NSLocalizedString("Updates", comment: ""))
         }
         return displayedSections[section].text
     }

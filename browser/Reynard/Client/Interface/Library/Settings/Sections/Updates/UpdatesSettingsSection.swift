@@ -16,6 +16,7 @@ final class UpdatesSettingsSection {
     enum Row: CaseIterable {
         case releaseNotes
         case updateNow
+        case otherVersion
     }
     
     func rowCount(allowUpdate: Bool) -> Int {
@@ -37,7 +38,7 @@ final class UpdatesSettingsSection {
                 tableView.bounds.height * UX.releaseNotesHeightRatio,
                 UX.maximumReleaseNotesHeight
             )
-        case .updateNow:
+        case .updateNow, .otherVersion:
             return UITableView.automaticDimension
         }
     }
@@ -53,6 +54,10 @@ final class UpdatesSettingsSection {
             return UpdateReleaseNotesCell()
         case .updateNow:
             let cell = SettingsViewUtils.actionCell(title: NSLocalizedString("Update Now", comment: ""), tintColor: tintColor)
+            cell.textLabel?.textAlignment = .center
+            return cell
+        case .otherVersion:
+            let cell = SettingsViewUtils.actionCell(title: NSLocalizedString("Install Another Version", comment: ""), tintColor: tintColor)
             cell.textLabel?.textAlignment = .center
             return cell
         }
@@ -93,30 +98,82 @@ final class UpdatesSettingsSection {
     
     func selectRow(at index: Int, allowUpdate: Bool, from viewController: UIViewController) {
         let rows = displayedRows(allowUpdate: allowUpdate)
-        guard rows.indices.contains(index), rows[index] == .updateNow else {
+        guard rows.indices.contains(index) else {
             return
         }
-        beginUpdate(from: viewController)
+        switch rows[index] {
+        case .updateNow:
+            beginUpdate(with: BrowserUpdates.shared.updateEntry, from: viewController)
+        case .otherVersion:
+            chooseOtherVersion(from: viewController, sourceView: (viewController as? UITableViewController)?.tableView)
+        case .releaseNotes:
+            break
+        }
     }
     
     private func displayedRows(allowUpdate: Bool) -> [Row] {
-        guard allowUpdate else {
-            return [.releaseNotes]
+        var rows: [Row] = []
+        if BrowserUpdates.shared.hasUpdate {
+            rows += allowUpdate ? [.releaseNotes, .updateNow] : [.releaseNotes]
         }
-        return Row.allCases
+        if allowUpdate, !otherVersions.isEmpty {
+            rows.append(.otherVersion)
+        }
+        return rows
     }
     
-    private func beginUpdate(from viewController: UIViewController) {
-        guard let updateEntry = BrowserUpdates.shared.updateEntry,
-              let packageURLString = updateEntry["downloadURL"] as? String,
+    /// Feed versions other than the installed one, newest first: the way back after a bad update.
+    private var otherVersions: [[String: Any]] {
+        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        return BrowserUpdates.shared.feedVersions.filter {
+            ($0["version"] as? String) != current && $0["downloadURL"] is String
+        }
+    }
+    
+    private func chooseOtherVersion(from viewController: UIViewController, sourceView: UIView?) {
+        let sheet = UIAlertController(
+            title: NSLocalizedString("Install Another Version", comment: ""),
+            message: NSLocalizedString("Installs the chosen build over this one. Your data is kept.", comment: ""),
+            preferredStyle: .actionSheet
+        )
+        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        let dateFormatter = ISO8601DateFormatter()
+        for entry in otherVersions {
+            guard let version = entry["version"] as? String else { continue }
+            var title = version
+            if let date = (entry["date"] as? String).flatMap(dateFormatter.date(from:)) {
+                title += " (" + DateFormatter.localizedString(from: date, dateStyle: .medium, timeStyle: .none) + ")"
+            }
+            if !BrowserUpdates.isVersion(version, greaterThan: current) {
+                title = String(format: NSLocalizedString("Roll back to %@", comment: ""), title)
+            }
+            sheet.addAction(UIAlertAction(title: title, style: .default) { [weak self, weak viewController] _ in
+                guard let self, let viewController else { return }
+                self.beginUpdate(with: entry, from: viewController)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: ""), style: .cancel))
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = sourceView ?? viewController.view
+            popover.sourceRect = CGRect(x: viewController.view.bounds.midX, y: viewController.view.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
+        viewController.present(sheet, animated: true)
+    }
+    
+    private func beginUpdate(with latestEntry: [String: Any]?, from viewController: UIViewController) {
+        guard let latestEntry,
+              let packageURLString = latestEntry["downloadURL"] as? String,
               let packageURL = URL(string: packageURLString) else {
             AlertPresenter.show(title: NSLocalizedString("Update Unavailable", comment: ""), message: NSLocalizedString("Could not retrieve the download URL.", comment: ""), in: viewController.view.window)
             return
         }
         
-        let expectedSize = updateEntry["size"] as? Int
+        let expectedSize = latestEntry["size"] as? Int
+        // One cached package per build, so a rollback never reuses another version's download.
+        let version = (latestEntry["version"] as? String).map { $0 + "-" } ?? ""
         if BrowserUpdates.shared.installedThroughTrollStore {
-            let packageFileName = BrowserUpdates.shared.isJailbreakBuild ? "Reynard-Jailbroken.ipa" : "Reynard-TrollStore.tipa"
+            let packageFileName = version + (BrowserUpdates.shared.isJailbreakBuild ? "Reynard-Jailbroken.ipa" : "Reynard-TrollStore.tipa")
             // TrollStore's own URL install (apple-magnifier://install?url=) failed on the phone with
             // NSPOSIXErrorDomain 2 inside TrollStore's download task. Reynard downloads the package
             // itself and hands the local file to TrollStore.
@@ -131,7 +188,7 @@ final class UpdatesSettingsSection {
         } else {
             downloadUpdate(
                 from: packageURL,
-                fileName: "Reynard.ipa",
+                fileName: version + "Reynard.ipa",
                 expectedSize: expectedSize,
                 message: NSLocalizedString("When the download finishes, choose the app that you used to sideload Reynard in the share sheet to install the update.", comment: ""),
                 viewController: viewController
