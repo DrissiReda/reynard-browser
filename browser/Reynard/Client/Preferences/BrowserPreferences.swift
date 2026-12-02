@@ -49,12 +49,12 @@ final class BrowserPreferences {
             
             // JIT
             key("JITSettings", "isJITEnabled"): false,
-            
+
             // Experimental
             
             // Compatibility
             key("CompatibilitySettings", "androidUserAgentDomains"): [],
-            key("CompatibilitySettings", "useAndroidUserAgent"): true,
+            key("CompatibilitySettings", "useAndroidUserAgent"): false,
             key("CompatibilitySettings", "customUserAgent"): "",
             key("CompatibilitySettings", "customPlatform"): "",
             key("CompatibilitySettings", "customAppVersion"): "",
@@ -1124,7 +1124,7 @@ final class BrowserPreferences {
             }
         }
     }
-    
+
     // MARK: - Bookmarks
     struct BookmarkSettings {
         static var placeFoldersOnTop: Bool {
