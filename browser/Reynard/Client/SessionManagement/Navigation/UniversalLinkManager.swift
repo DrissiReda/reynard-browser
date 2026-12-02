@@ -49,6 +49,17 @@ final class UniversalLinkManager {
     
     private var handoffTasks: [HandoffKey: Task<Bool, Never>] = [:]
     private var failedHandoffs = Set<HandoffKey>()
+    // A navigation that started from a tap or an incoming link. Its redirects (HTTP or meta refresh)
+    // may open an app for 10 s, but never one for the site the chain started on: that app sent the link.
+    private struct HandoffChain {
+        let originDomain: String
+        let start: Date
+        var tried = Set<String>()
+        var isActive: Bool { Date().timeIntervalSince(start) < 10 }
+    }
+    private var chains: [ObjectIdentifier: HandoffChain] = [:]
+    // Loop guard: last time Reynard opened an app for a web link.
+    private var lastHandoff: Date?
     
     func decideHandoff(
         for request: LoadRequest,
@@ -68,14 +79,38 @@ final class UniversalLinkManager {
             return await open(url, universalLinksOnly: false) ? .deny : .allow
         }
         
-        guard
-            !session.isPrivateMode,
-            request.isUserInitiatedNavigation
-        else {
+        guard !session.isPrivateMode else {
             return .allow
         }
         
-        if let triggerUri = request.triggerUri,
+        // Custom schemes (tel:, mailto:, ...) and Apple Maps open any app, not just universal links.
+        let internalSchemes: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript", "moz-extension", "resource", "chrome", "view-source", "reynard"]
+        let scheme = url.scheme?.lowercased() ?? ""
+        let isCustomLink = !internalSchemes.contains(scheme)
+            || (scheme == "https" && url.host == "maps.apple.com")
+        if isCustomLink {
+            guard request.hasUserGesture || request.isUserInitiatedNavigation else {
+                return .allow
+            }
+        } else {
+            guard URLUtils.isWebURL(url), let destinationHost = url.host else {
+                return .allow
+            }
+            let sessionID = ObjectIdentifier(session)
+            if request.isUserInitiatedNavigation && !request.isRedirect {
+                let originHost = request.triggerUri.flatMap { URL(string: $0)?.host } ?? destinationHost
+                chains[sessionID] = HandoffChain(originDomain: Self.baseDomain(originHost), start: Date())
+            }
+            guard let chain = chains[sessionID], chain.isActive else {
+                return .allow
+            }
+            let destinationDomain = Self.baseDomain(destinationHost)
+            if destinationDomain == chain.originDomain {
+                return .allow
+            }
+        }
+        
+        if !isCustomLink, let triggerUri = request.triggerUri,
            let triggerURL = URL(string: triggerUri),
            let triggerHost = triggerURL.host,
            let destinationHost = url.host,
@@ -92,7 +127,7 @@ final class UniversalLinkManager {
         }
         
         let task = Task { @MainActor in
-            return await open(url, universalLinksOnly: true)
+            return await open(url, universalLinksOnly: !isCustomLink)
         }
         handoffTasks[key] = task
         defer { handoffTasks.removeValue(forKey: key) }
@@ -100,10 +135,59 @@ final class UniversalLinkManager {
         let didOpen = await task.value
         if didOpen {
             failedHandoffs.remove(key)
+            if !isCustomLink {
+                lastHandoff = Date()
+                chains.removeValue(forKey: ObjectIdentifier(session))
+            }
         } else {
             failedHandoffs.insert(key)
         }
         return didOpen ? .deny : .allow
+    }
+    
+    /// A link from another app: iOS already chose not to open an app for it, so only its redirects
+    /// to another site may. Skipped right after Reynard opened an app, which may be bouncing back.
+    func allowRedirectHandoff(in session: GeckoSession, from url: URL) {
+        guard let host = url.host,
+              lastHandoff.map({ Date().timeIntervalSince($0) >= 10 }) ?? true else {
+            return
+        }
+        chains[ObjectIdentifier(session)] = HandoffChain(originDomain: Self.baseDomain(host), start: Date())
+    }
+    
+    /// Gecko on iOS never reports HTTP redirects as load requests (only Android does), so a chain
+    /// started by a tap or an incoming link is checked again when a page from another site commits.
+    @MainActor
+    func handoffCommittedPage(_ url: URL, in session: GeckoSession) async -> Bool {
+        guard Prefs.BrowsingSettings.openLinksInExternalApps, !session.isPrivateMode,
+              URLUtils.isWebURL(url), let host = url.host else {
+            return false
+        }
+        let sessionID = ObjectIdentifier(session)
+        guard var chain = chains[sessionID], chain.isActive else {
+            return false
+        }
+        let domain = Self.baseDomain(host)
+        guard domain != chain.originDomain, !chain.tried.contains(domain) else {
+            return false
+        }
+        chain.tried.insert(domain)
+        chains[sessionID] = chain
+        guard await open(url, universalLinksOnly: true) else {
+            return false
+        }
+        lastHandoff = Date()
+        chains.removeValue(forKey: sessionID)
+        return true
+    }
+    
+    /// "shop.amazon.co.uk" -> "amazon.co.uk", "www.dealabs.com" -> "dealabs.com".
+    static func baseDomain(_ host: String) -> String {
+        let labels = host.lowercased().split(separator: ".")
+        guard labels.count > 2 else { return labels.joined(separator: ".") }
+        let secondLevel: Set<Substring> = ["co", "com", "org", "net", "gov", "ac", "edu", "ne", "or"]
+        let keep = secondLevel.contains(labels[labels.count - 2]) && labels[labels.count - 1].count == 2 ? 3 : 2
+        return labels.suffix(keep).joined(separator: ".")
     }
     
     func didCommitNavigation(in session: GeckoSession) {
@@ -157,7 +241,7 @@ final class UniversalLinkManager {
             }
             UIApplication.shared.open(
                 url,
-                options: [.universalLinksOnly: universalLinksOnly],
+                options: universalLinksOnly ? [.universalLinksOnly: true] : [:],
                 completionHandler: { success in
                     gate.finish(with: success)
                 }
