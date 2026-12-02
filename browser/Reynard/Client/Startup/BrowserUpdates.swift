@@ -37,15 +37,25 @@ final class BrowserUpdates: NSObject {
         return installedThroughTrollStore ? "trollstore" : "versions"
     }
     
-    private static let sourceURL = "https://github.com/minh-ton/reynard-browser/releases/latest/download/source.json"
     private static let versionListKeys = ["versions", "trollstore", "jailbroken"]
     
+    // Redval builds are published to the "reynard releases" public share on cloud.redval.ovh.
+    // UserDefaults "ReynardUpdateFeedURL" overrides it (the simulator smoke test points it at a test feed).
+    private static let defaultSourceURL = "https://cloud.redval.ovh/public/api/resources/download?hash=x_HIVsLpIMmmqBWkOySahA&file=/source.json"
+    private static var sourceURL: String {
+        UserDefaults.standard.string(forKey: "ReynardUpdateFeedURL") ?? defaultSourceURL
+    }
     private override init() {
         super.init()
         
-        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-        let sideloadIPA = docs.appendingPathComponent("Reynard.ipa")
-        try? FileManager.default.removeItem(at: sideloadIPA)
+        // Update packages from a previous install (Documents in older builds, now the temporary directory).
+        let fileManager = FileManager.default
+        let folders = [fileManager.temporaryDirectory] + fileManager.urls(for: .documentDirectory, in: .userDomainMask)
+        for folder in folders {
+            for name in ["Reynard.ipa", "Reynard-TrollStore.tipa", "Reynard-Jailbroken.ipa"] {
+                try? fileManager.removeItem(at: folder.appendingPathComponent(name))
+            }
+        }
         
         fetchUpdates()
     }
@@ -62,7 +72,7 @@ final class BrowserUpdates: NSObject {
                   let firstApp = apps.first,
                   let versions = firstApp[self.versionListKey] as? [[String: Any]] else { return }
             
-            let currentVersionStr = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0").replacingOccurrences(of: "-dev", with: "")
+            let currentVersionStr = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
             
             let allVersions = Self.versionListKeys.flatMap { firstApp[$0] as? [[String: Any]] ?? [] }
             let newerReleaseDates = allVersions
@@ -133,16 +143,20 @@ final class BrowserUpdates: NSObject {
         return ISO8601DateFormatter().date(from: dateStr)
     }
     
-    private static func isVersion(_ v1: String, greaterThan v2: String) -> Bool {
-        let parts1 = v1.split(separator: ".").compactMap { Int($0) }
-        let parts2 = v2.split(separator: ".").compactMap { Int($0) }
-        
-        let maxCount = max(parts1.count, parts2.count)
-        for i in 0..<maxCount {
-            let p1 = i < parts1.count ? parts1[i] : 0
-            let p2 = i < parts2.count ? parts2[i] : 0
-            if p1 > p2 { return true }
-            if p1 < p2 { return false }
+    /// "0.22.1-dev3" -> [0, 22, 1, 3]. A version without "-devN" is a release and sorts after every devN of the same base.
+    static func versionParts(_ v: String) -> [Int] {
+        let pieces = v.components(separatedBy: "-dev")
+        var parts = pieces[0].split(separator: ".").compactMap { Int($0) }
+        while parts.count < 3 { parts.append(0) }
+        parts.append(pieces.count > 1 ? (Int(pieces[1]) ?? 0) : Int.max)
+        return parts
+    }
+
+    static func isVersion(_ v1: String, greaterThan v2: String) -> Bool {
+        let parts1 = versionParts(v1)
+        let parts2 = versionParts(v2)
+        for (p1, p2) in zip(parts1, parts2) where p1 != p2 {
+            return p1 > p2
         }
         return false
     }
