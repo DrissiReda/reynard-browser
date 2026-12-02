@@ -42,6 +42,14 @@ final class BrowserWindowManager {
     
     // MARK: - Window Lifecycle
     
+    /// Home screen web app window: own cookies, one unpersisted tab. Registered like any window so
+    /// AddonEventRouter shows its extension UI (Bitwarden, passkeys) in it.
+    func connectWebApp(_ windowScene: UIWindowScene, webAppID: String, startURL: URL?) -> BrowserWindow {
+        let window = BrowserWindow(windowScene: windowScene, startup: nil, webAppID: webAppID, startURL: startURL)
+        windows.append(window)
+        return window
+    }
+    
     func connect(_ windowScene: UIWindowScene, draggedTabID: UUID?) -> BrowserWindow {
         let sceneID = windowScene.session.persistentIdentifier
         let startup: TabStartup
@@ -79,7 +87,7 @@ final class BrowserWindowManager {
     // MARK: - Tabs
     
     func removeAllTabs() {
-        for browser in browsers {
+        for browser in browsers where browser.webAppID == nil {
             browser.tabManager.removeAllTabs(mode: .regular)
             browser.tabManager.removeAllTabs(mode: .private)
             browser.tabManager.createTab(selecting: true, mode: .regular)
