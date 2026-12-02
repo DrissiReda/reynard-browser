@@ -21,3 +21,9 @@ dist/
 browser/Reynard/ThirdParty/idevice/libidevice_ffi.a
 browser/Reynard/ThirdParty/ZIPFoundation/libZIPFoundation.a
 browser/Reynard/ThirdParty/ZIPFoundation/ZIPFoundation.swiftmodule
+
+browser/Reynard/JIT/RPPairing/libidevice_ffi.a
+dist-sim/
+dist_sim.xcconfig
+bwtest.xpi
+admin/

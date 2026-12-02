@@ -17,7 +17,7 @@ index cea7d764ca96..95757295f71f 100644
  #include "jsfriendapi.h"
  
  #include "gc/Memory.h"
-@@ -47,6 +55,85 @@
+@@ -47,6 +55,90 @@
  using namespace js;
  using namespace js::jit;
  
@@ -46,9 +46,14 @@ index cea7d764ca96..95757295f71f 100644
 +
 +__attribute__((noinline, optnone, naked)) void* RequestDebuggerToPrepareRegion(
 +    void* addr, size_t len) {
++#if defined(__aarch64__)
 +  asm("mov x16, #1 \n"
 +      "brk #0xf00d \n"
 +      "ret");
++#else
++  asm("xor %eax, %eax \n"
++      "ret");
++#endif
 +}
 +
 +static void* WritableAliasForExecutableAddress(void* addr, size_t bytes) {
