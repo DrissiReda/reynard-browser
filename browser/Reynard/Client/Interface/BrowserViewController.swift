@@ -24,7 +24,14 @@ final class BrowserViewController: UIViewController {
     
     // MARK: - State
     
-    let sessionManager = SessionManager()
+    let sessionManager: SessionManager
+    /// Home screen web app scene (own cookies, no tab persistence), else nil.
+    let webAppID: String?
+    let webAppStartURL: URL?
+    /// Browser scene only: the tab each web app (by start URL) opened in, so a relaunch of the
+    /// web app returns to that tab and not to some other tab of the same site.
+    var webAppTabIDs: [String: UUID] = [:]
+    var webAppSplash: UIView?
     private lazy var promptCoordinator = PromptCoordinator(
         presenter: PromptPresenter(window: { [weak self] in self?.view.window }),
         onPromptFinished: { [weak self] session in
@@ -62,7 +69,8 @@ final class BrowserViewController: UIViewController {
         promptCoordinator: promptCoordinator,
         permissionCoordinator: permissionCoordinator,
         pagePrintCoordinator: pagePrintCoordinator,
-        selectionActionCoordinator: selectionActionCoordinator
+        selectionActionCoordinator: selectionActionCoordinator,
+        store: webAppID == nil ? TabManagementStore.shared : nil
     )
     
     weak var fullscreenSession: GeckoSession?
@@ -76,6 +84,12 @@ final class BrowserViewController: UIViewController {
     // MARK: - Views And Coordinators
     
     let tabOverview = TabOverview()
+    let appLinkBanner = AppLinkBanner()
+    let appLinkBannerClip = UIView()
+    var appLinkBannerHeight: NSLayoutConstraint?
+    var appLinkBannerTabID: UUID?
+    var appLinkBannerURL: String?
+    var appLinkBannerDismissedHosts = Set<String>()
     let contentView = ContentView()
     lazy var browserChrome = BrowserChrome()
     var tabBar: TabBar { return browserChrome.tabBar }
@@ -137,9 +151,21 @@ final class BrowserViewController: UIViewController {
         }
     }
     
+    /// Web app mode (launched from a home screen web clip): browser chrome hidden.
+    var isStandalone = false {
+        didSet {
+            guard isStandalone != oldValue else { return }
+            updateBrowserLayout(animated: false)
+            view.setNeedsLayout()
+        }
+    }
+    
     // MARK: - Lifecycle
     
     override var preferredStatusBarStyle: UIStatusBarStyle {
+        if webAppID != nil {
+            return webAppStatusBarStyle
+        }
         if #available(iOS 26.0, *) {
             return .default
         }
@@ -185,9 +211,18 @@ final class BrowserViewController: UIViewController {
         ) ?? .portrait
     }
     
-    init(canHostSidebar: Bool = true, startup: TabStartup?) {
-        self.allowsSidebarHosting = canHostSidebar
+    init(canHostSidebar: Bool = true, startup: TabStartup?, webAppID: String? = nil, startURL: URL? = nil) {
+        self.allowsSidebarHosting = canHostSidebar && webAppID == nil
         self.startup = startup
+        self.webAppID = webAppID
+        self.webAppStartURL = startURL
+        self.sessionManager = webAppID.map {
+            SessionManager(
+                sessionSettings: SessionSettingsManager(sessionContextId: "gvctx" + $0.lowercased()),
+                tabStore: nil
+            )
+        } ?? SessionManager()
+        self.isStandalone = webAppID != nil // set before viewDidLoad
         super.init(nibName: nil, bundle: nil)
     }
     
@@ -219,7 +254,9 @@ final class BrowserViewController: UIViewController {
         browserChrome.syncSidebarButton(splitViewController: splitViewController)
         applyUpdateMenuButtonBadge()
         
-        if let startup {
+        if webAppID != nil {
+            startWebApp()
+        } else if let startup {
             tabManager.createInitialTab(startup)
             self.startup = nil
         }
@@ -227,18 +264,21 @@ final class BrowserViewController: UIViewController {
         refreshAddressBar()
         homepageOverlayCoordinator.updatePresentation(animated: false)
         
+        // Web apps get the addon UI too (Bitwarden popup, passkeys); AddonEventRouter routes each
+        // event to the window owning the session. The update check runs only in the browser.
         Task { @MainActor [weak self] in
             guard let self else {
                 return
             }
             
-            await self.addonCoordinator.start()
+            await self.addonCoordinator.start(checksForUpdates: self.webAppID == nil)
             if let session = self.tabManager.selectedTab?.session {
                 session.setAddonTabActive(true)
             }
         }
         
         updateBrowserLayout(animated: false)
+        if webAppID != nil { installWebAppSplash() }
     }
     
     override func viewWillAppear(_ animated: Bool) {
@@ -281,7 +321,7 @@ final class BrowserViewController: UIViewController {
         let showsHomepage = tabManager.selectedTab.map(homepageOverlayCoordinator.isHomepageTab) ?? false
         toolbarController.updateLayout(
             chromeMode: browserLayout.chromeMode,
-            isToolbarEnabled: !isShowingFullscreenMedia,
+            isToolbarEnabled: !isShowingFullscreenMedia && !isStandalone,
             extendsContentBehindToolbar: showsHomepage
         )
         homepageOverlayCoordinator.updateVisibleContentInsets()
@@ -388,6 +428,7 @@ final class BrowserViewController: UIViewController {
             tabOverview.topAnchor.constraint(equalTo: view.topAnchor),
             tabOverview.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
+        configureAppLinkBanner()
     }
     
     private func configureBrowserChromeActions() {
@@ -496,31 +537,19 @@ final class BrowserViewController: UIViewController {
                 return
             }
             
-            let sourceView = self.browserChrome.sharePopoverSourceView()
-            self.presentShareSheet(
-                items: [url],
-                sourceView: sourceView,
-                sourceRect: sourceView.bounds,
-                applicationActivities: [
-                    BookmarkActivity(url: url),
-                    AddToFavoritesActivity(url: url),
-                    FindInPageActivity(url: url),
-                    PagePrintActivity(session: tab.session, jobName: tab.title)
-                ],
-                onActivityPerformed: { [weak self] activityType in
-                    guard let self else {
-                        return
-                    }
-                    
-                    if activityType == BookmarkActivity.identifier {
-                        self.presentBookmarkEditor(addToFavorites: false)
-                    } else if activityType == AddToFavoritesActivity.identifier {
-                        self.presentBookmarkEditor(addToFavorites: true)
-                    } else if activityType == FindInPageActivity.identifier {
-                        self.browserChrome.showActionBar(.findInPage(), animated: true)
+            Task { @MainActor [weak self] in
+                // Like Safari, a PDF is shared as the file so "Save to Files" works.
+                var items: [Any] = [url]
+                if await tab.session.isPDFDocument() {
+                    do {
+                        // pdf.js's GeckoView save actor is not packaged on iOS; fetch the file directly.
+                        items = [try await tab.session.savePDF(from: url.absoluteString)]
+                    } catch {
+                        NSLog("Reynard: PDF share falls back to URL: %@", String(describing: error))
                     }
                 }
-            )
+                self?.presentPageShareSheet(items: items, url: url, tab: tab)
+            }
         }
         
         browserChrome.onLibrary = { [weak self] in
@@ -690,6 +719,14 @@ final class BrowserViewController: UIViewController {
     func applyBrowserLayout(animated: Bool = false) {
         if isShowingFullscreenMedia {
             applyFullscreenLayout()
+        } else if isStandalone {
+            // .standard keeps the page background behind the status bar (.fullscreen is black, for video).
+            contentView.applyLayout(
+                ContentView.LayoutState(mode: .standard),
+                topAnchor: view.safeAreaLayoutGuide.topAnchor,
+                bottomAnchor: view.bottomAnchor
+            )
+            tabBar.setVisibility(.hidden, animated: false)
         } else {
             switch browserLayout.chromeMode {
             case .phone:
@@ -701,6 +738,7 @@ final class BrowserViewController: UIViewController {
             }
         }
         
+        layoutAppLinkBanner()
         applyTabOverviewLayout()
         applyBrowserChromeLayout(animated: animated)
         updateNavigationButtons()
@@ -770,7 +808,7 @@ final class BrowserViewController: UIViewController {
     
     private func applyBrowserChromeLayout(animated: Bool) {
         let searchState: BrowserChrome.SearchState
-        if isShowingFullscreenMedia {
+        if isShowingFullscreenMedia || isStandalone {
             searchState = .inactive
         } else {
             searchState = overlayCoordinator.chromeStateForAddressBarScrollDismissal(layout: browserLayout)
@@ -780,7 +818,7 @@ final class BrowserViewController: UIViewController {
         browserChrome.apply(state: BrowserChrome.State(
             position: browserLayout.chromePosition,
             mode: browserLayout.chromeMode,
-            presentation: isShowingFullscreenMedia
+            presentation: isShowingFullscreenMedia || isStandalone
             ? .fullscreenMedia
             : (tabOverview.isPresented ? .tabOverview : .browsing),
             search: searchState,
@@ -1024,6 +1062,9 @@ final class BrowserViewController: UIViewController {
     }
     
     @objc private func keyboardFrameWillChange(_ notification: Notification) {
+        guard webAppID == nil || view.window?.windowScene?.activationState == .foregroundActive else {
+            return
+        }
         guard let frameValue = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue,
               let screen = view.window?.screen else {
             return
@@ -1087,6 +1128,9 @@ final class BrowserViewController: UIViewController {
     }
     
     @objc private func keyboardWillHide(_ notification: Notification) {
+        guard webAppID == nil || view.window?.windowScene?.activationState == .foregroundActive else {
+            return
+        }
         toolbarController.unlock(for: .inputRelocation)
         
         if browserChrome.isShowingKeyboardDismissal {
