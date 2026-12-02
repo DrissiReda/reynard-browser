@@ -216,7 +216,9 @@ final class TabManager: NSObject {
     private let permissionCoordinator: PermissionCoordinator
     private let pagePrintCoordinator: PagePrintCoordinator
     private let selectionActionCoordinator: SelectionActionCoordinator
-    private let store: TabManagementStore
+    private let store: TabManagementStore? // nil: web app, no persistence
+    /// Native-messaging host for the Bitwarden extension's Face ID unlock.
+    private let bitwardenHost = BitwardenNativeHost()
     private let faviconStore: FaviconStore
     private let historyStore: HistoryStore
     
@@ -243,7 +245,7 @@ final class TabManager: NSObject {
         permissionCoordinator: PermissionCoordinator,
         pagePrintCoordinator: PagePrintCoordinator,
         selectionActionCoordinator: SelectionActionCoordinator,
-        store: TabManagementStore = .shared,
+        store: TabManagementStore? = .shared,
         faviconStore: FaviconStore = .shared,
         historyStore: HistoryStore = .shared
     ) {
@@ -262,6 +264,30 @@ final class TabManager: NSObject {
         
         systemMediaSession.addPlaybackObserver(self)
         networkMonitor.start(queue: .global(qos: .utility))
+        
+        sessionManager.trackingProtection.onBotCheck = { [weak self] session in
+            self?.useFirefoxUserAgentAfterBotCheck(in: session)
+        }
+    }
+    
+    /// A bot check (DataDome) blocks the Safari user agent on a Gecko engine; the Firefox user
+    /// agent passes. Adds the tab's site to the Firefox user agent sites (Settings > Compatibility > User agent
+    /// overrides), clears its cookies (the bot cookie remembers the blocked browser) and reloads.
+    /// Once per site: a site already on the list is left alone, so a check that still fails can't loop.
+    private func useFirefoxUserAgentAfterBotCheck(in session: GeckoSession) {
+        guard !Prefs.CompatibilitySettings.useAndroidUserAgent,
+              let tab = tab(for: session),
+              let url = tab.url, var host = DomainMatcher.host(from: url) else { return }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        var domains = Prefs.CompatibilitySettings.androidUserAgentDomains
+        guard !domains.contains(where: { DomainMatcher.matches(host: host, domain: $0) }) else { return }
+        domains.append(host)
+        Prefs.CompatibilitySettings.androidUserAgentDomains = domains
+        Task { @MainActor in
+            try? await GeckoStorageController.clearData(forSite: host, flags: GeckoStorageClearFlags.cookies)
+            sessionManager.updateSettings(of: tab.session, for: url, tabID: tab.id)
+            tab.session.reload()
+        }
     }
     
     deinit {
@@ -332,7 +358,7 @@ final class TabManager: NSObject {
             return
         }
         
-        store.persistTabs(
+        store?.persistTabs(
             windowID: windowID,
             regularTabs: regularTabs,
             privateTabs: privateTabs,
@@ -400,8 +426,8 @@ final class TabManager: NSObject {
             return true
         }
         
-        let snapshot = store.snapshot(forWindow: windowID)
-        guard !snapshot.regularTabs.isEmpty || !snapshot.privateTabs.isEmpty else {
+        guard let snapshot = store?.snapshot(forWindow: windowID),
+              !snapshot.regularTabs.isEmpty || !snapshot.privateTabs.isEmpty else {
             return false
         }
         
@@ -582,6 +608,7 @@ final class TabManager: NSObject {
         
         sessionManager.adopt(session, asTab: tab.id, url: url, delegates: sessionDelegates(for: sessionHandler))
         readerMode.registerMessageHandlers(for: session)
+        bitwardenHost.register(for: session)
         
         let hasTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         let pageTitle = hasTitle ? title : nil
@@ -661,7 +688,7 @@ final class TabManager: NSObject {
     
     @discardableResult
     func restoreRecentlyClosedTab(id: UUID) -> Bool {
-        guard let snapshot = store.takeRecentlyClosedTab(id: id) else {
+        guard let snapshot = store?.takeRecentlyClosedTab(id: id) else {
             return false
         }
         
@@ -706,6 +733,7 @@ final class TabManager: NSObject {
             delegates: sessionDelegates(for: sessionHandler)
         )
         readerMode.attach(tab.session, ports: transfer.readerMode)
+        bitwardenHost.register(for: tab.session)
         
         insert(tab, at: insertionIndex)
         delegate?.tabManagerDidChangeTabs(self)
@@ -748,6 +776,7 @@ final class TabManager: NSObject {
             delegates: sessionDelegates(for: handler)
         )
         readerMode.registerMessageHandlers(for: session)
+        bitwardenHost.register(for: session)
         
         return session
     }
@@ -966,7 +995,7 @@ final class TabManager: NSObject {
             return
         }
         
-        store.saveRecentlyClosedTab(
+        store?.saveRecentlyClosedTab(
             id: tab.id,
             title: tab.title,
             url: url,
@@ -1214,6 +1243,9 @@ final class TabManager: NSObject {
             tab = createTab(selecting: true)
         }
         
+        if !tab.isPrivate, let url = URL(string: input), url.host != nil {
+            sessionManager.universalLinkManager.allowRedirectHandoff(in: tab.session, from: url)
+        }
         browse(to: input, in: tab)
         return tab
     }
@@ -1343,7 +1375,7 @@ final class TabManager: NSObject {
         }
         
         tab.thumbnail = image
-        store.persistThumbnail(image, for: tab.id) { [weak self, weak tab] storedThumbnail in
+        store?.persistThumbnail(image, for: tab.id) { [weak self, weak tab] storedThumbnail in
             guard let self,
                   let tab,
                   tab.thumbnail === image else {
