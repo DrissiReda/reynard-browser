@@ -28,7 +28,8 @@ final class BrowserUpdates: NSObject {
         let fileManager = FileManager.default
         let folders = [fileManager.temporaryDirectory] + fileManager.urls(for: .documentDirectory, in: .userDomainMask)
         for folder in folders {
-            for name in ["Reynard.ipa", "Reynard-TrollStore.tipa", "Reynard-Jailbroken.ipa"] {
+            let names = (try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? []
+            for name in names where ["Reynard.ipa", "Reynard-TrollStore.tipa", "Reynard-Jailbroken.ipa"].contains(where: name.hasSuffix) {
                 try? fileManager.removeItem(at: folder.appendingPathComponent(name))
             }
         }
@@ -74,6 +75,15 @@ final class BrowserUpdates: NSObject {
     }
     
     /// "0.22.1-dev3" -> [0, 22, 1, 3]. A version without "-devN" is a release and sorts after every devN of the same base.
+    /// Every build in the feed, newest first.
+    var feedVersions: [[String: Any]] {
+        guard let sourceData,
+              let json = try? JSONSerialization.jsonObject(with: sourceData) as? [String: Any],
+              let app = (json["apps"] as? [[String: Any]])?.first,
+              let versions = app["versions"] as? [[String: Any]] else { return [] }
+        return versions
+    }
+
     static func versionParts(_ v: String) -> [Int] {
         let pieces = v.components(separatedBy: "-dev")
         var parts = pieces[0].split(separator: ".").compactMap { Int($0) }
