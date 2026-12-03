@@ -310,6 +310,12 @@ final class UpdatesSettingsSection {
     
     private func installDownloadedUpdate(at updateFileURL: URL, opensInTrollStore: Bool, from viewController: UIViewController) {
         if opensInTrollStore, openInTrollStore(updateFileURL) {
+            // On a real device the private open can fail without an error: TrollStore never comes
+            // to the front. Reynard still being active after 3 s means that; offer the share sheet.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak viewController] in
+                guard UIApplication.shared.applicationState == .active, let self, let viewController else { return }
+                self.shareDownloadedUpdate(at: updateFileURL, from: viewController)
+            }
             return
         }
         shareDownloadedUpdate(at: updateFileURL, from: viewController)
