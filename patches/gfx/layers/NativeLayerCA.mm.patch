@@ -35,7 +35,7 @@ index 501bd256a47f..bd7d2ce2aea6 100644
  namespace mozilla {
  namespace layers {
  
-@@ -150,6 +169,92 @@ static void EmitTelemetryForVideoLowPower(VideoLowPowerType aVideoLowPower) {
+@@ -150,6 +169,95 @@ static void EmitTelemetryForVideoLowPower(VideoLowPowerType aVideoLowPower) {
    return layerRoot.forget();
  }
  
@@ -75,6 +75,9 @@ index 501bd256a47f..bd7d2ce2aea6 100644
 +
 +  @autoreleasepool {
 +    id<MTLDevice> device = [MTLCreateSystemDefaultDevice() autorelease];
++    if (!device) {
++      return nullptr;  // Simulator on a host without a Metal GPU.
++    }
 +    MTLTextureDescriptor* descriptor = [MTLTextureDescriptor
 +        texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
 +                                     width:aSize.width
@@ -128,7 +131,7 @@ index 501bd256a47f..bd7d2ce2aea6 100644
  NativeLayerRootCA::NativeLayerRootCA(CALayer* aLayer)
      : mMutex("NativeLayerRootCA"), mOnscreenRootCALayer([aLayer retain]) {}
  
-@@ -166,6 +271,10 @@ static void EmitTelemetryForVideoLowPower(VideoLowPowerType aVideoLowPower) {
+@@ -166,6 +274,10 @@ static void EmitTelemetryForVideoLowPower(VideoLowPowerType aVideoLowPower) {
  
    [mOnscreenRootCALayer release];
    [mOffscreenRootCALayer release];
@@ -139,7 +142,7 @@ index 501bd256a47f..bd7d2ce2aea6 100644
  }
  
  already_AddRefed<NativeLayer> NativeLayerRootCA::CreateLayer(
-@@ -249,6 +358,15 @@ static void EmitTelemetryForVideoLowPower(VideoLowPowerType aVideoLowPower) {
+@@ -249,6 +361,15 @@ static void EmitTelemetryForVideoLowPower(VideoLowPowerType aVideoLowPower) {
    }
  }
  
@@ -155,7 +158,7 @@ index 501bd256a47f..bd7d2ce2aea6 100644
  void NativeLayerRootCA::SetBackingScale(float aBackingScale) {
    MutexAutoLock lock(mMutex);
  
-@@ -280,18 +398,45 @@ static void EmitTelemetryForVideoLowPower(VideoLowPowerType aVideoLowPower) {
+@@ -280,18 +401,45 @@ static void EmitTelemetryForVideoLowPower(VideoLowPowerType aVideoLowPower) {
  }
  
  bool NativeLayerRootCA::CommitToScreen() {
@@ -201,7 +204,7 @@ index 501bd256a47f..bd7d2ce2aea6 100644
    mCommitPending = false;
  
    if (StaticPrefs::gfx_webrender_debug_dump_native_layer_tree_to_file()) {
-@@ -325,6 +470,24 @@ static void EmitTelemetryForVideoLowPower(VideoLowPowerType aVideoLowPower) {
+@@ -325,6 +473,24 @@ static void EmitTelemetryForVideoLowPower(VideoLowPowerType aVideoLowPower) {
      EmitTelemetryForVideoLowPower(videoLowPower);
    }
  
@@ -226,7 +229,7 @@ index 501bd256a47f..bd7d2ce2aea6 100644
    return true;
  }
  
-@@ -365,6 +528,23 @@ static void EmitTelemetryForVideoLowPower(VideoLowPowerType aVideoLowPower) {
+@@ -365,6 +531,23 @@ static void EmitTelemetryForVideoLowPower(VideoLowPowerType aVideoLowPower) {
    mMutatedOffscreenLayerStructure = false;
  }
  
@@ -250,7 +253,7 @@ index 501bd256a47f..bd7d2ce2aea6 100644
  void NativeLayerRootCA::SetMutatedLayerStructure() {
    mMutatedOnscreenLayerStructure = true;
    mMutatedOffscreenLayerStructure = true;
-@@ -430,9 +610,40 @@ static void EmitTelemetryForVideoLowPower(VideoLowPowerType aVideoLowPower) {
+@@ -430,9 +613,40 @@ static void EmitTelemetryForVideoLowPower(VideoLowPowerType aVideoLowPower) {
      }
    }
  
@@ -291,7 +294,7 @@ index 501bd256a47f..bd7d2ce2aea6 100644
  }
  
  SnapshotterCADelegate::~SnapshotterCADelegate() = default;
-@@ -1533,6 +1744,14 @@ CGColorRef CGColorCreateForDeviceColor(const gfx::DeviceColor& aColor) {
+@@ -1533,6 +1747,14 @@ CGColorRef CGColorCreateForDeviceColor(const gfx::DeviceColor& aColor) {
    return updateSucceeded;
  }
  
@@ -306,7 +309,7 @@ index 501bd256a47f..bd7d2ce2aea6 100644
  CALayer* NativeLayerCA::UnderlyingCALayer(WhichRepresentation aRepresentation) {
    MutexAutoLock lock(mMutex);
    return GetRepresentation(aRepresentation).UnderlyingCALayer();
-@@ -1545,7 +1764,8 @@ CGColorRef CGColorCreateForDeviceColor(const gfx::DeviceColor& aColor) {
+@@ -1545,7 +1767,8 @@ CGColorRef CGColorCreateForDeviceColor(const gfx::DeviceColor& aColor) {
    AVSampleBufferDisplayLayer* videoLayer =
        (AVSampleBufferDisplayLayer*)mContentCALayer;
  
@@ -316,7 +319,7 @@ index 501bd256a47f..bd7d2ce2aea6 100644
      if (videoLayer.requiresFlushToResumeDecoding) {
        [videoLayer flush];
      }
-@@ -1651,6 +1871,11 @@ CGColorRef CGColorCreateForDeviceColor(const gfx::DeviceColor& aColor) {
+@@ -1651,6 +1874,11 @@ CGColorRef CGColorCreateForDeviceColor(const gfx::DeviceColor& aColor) {
    if (osValue != noErr) {
      MOZ_ASSERT(sampleBuffer == nullptr,
                 "Failed call shouldn't allocate memory.");
