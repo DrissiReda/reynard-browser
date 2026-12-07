@@ -1190,7 +1190,7 @@ index c1c4c3deb341..8a6e0241ab91 100644
  int32_t nsWindow::RoundsWidgetCoordinatesTo() {
    if (BackingScaleFactor() == 2.0) {
      return 2;
-@@ -1118,10 +1441,291 @@ - (UIAccessibilityContainerType)accessibilityContainerType {
+@@ -1118,10 +1441,292 @@ - (UIAccessibilityContainerType)accessibilityContainerType {
    return 1;
  }
  
@@ -1350,7 +1350,8 @@ index c1c4c3deb341..8a6e0241ab91 100644
 +
 +  void Finish(CFTypeRefPtr<IOSurfaceRef> aSurface) {
 +    MonitorAutoLock lock(mMonitor);
-+    mSurface = aSurface;
++    // Copy-assigning an empty CFTypeRefPtr calls CFRetain(NULL), which crashes.
++    mSurface = std::move(aSurface);
 +    mDone = true;
 +    lock.Notify();
 +  }
