@@ -187,8 +187,9 @@ extension AddonSessionListener {
     }
 }
 
-// Shared Connect/Message dispatch, reused by the per-session listener and the
-// runtime-level listener (background-script native messaging, e.g. Bitwarden).
+// The per-session listener and the runtime-level listener both dispatch Connect and
+// Message events here. The runtime-level listener handles native messaging from
+// background scripts, such as Bitwarden's.
 @MainActor
 func dispatchAddonMessage(
     type: String,

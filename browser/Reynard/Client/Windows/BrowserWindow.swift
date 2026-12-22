@@ -15,8 +15,8 @@ final class BrowserWindow {
         return rootViewController.contentBrowserViewController
     }
     
-    /// A web app window (home screen web clip) passes its id and start URL and gets no startup:
-    /// its single tab is not persisted.
+    /// A web app window (home screen web clip) passes its id and start URL and gets no startup.
+    /// Its single tab is not persisted.
     init(windowScene: UIWindowScene, startup: TabStartup?, webAppID: String? = nil, startURL: URL? = nil) {
         rootViewController = BrowserViewController(startup: startup, webAppID: webAppID, startURL: startURL)
         rootViewController.sessionManager.setApplicationForeground(windowScene.activationState != .background)

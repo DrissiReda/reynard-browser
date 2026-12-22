@@ -250,7 +250,7 @@ final class PromptPresenter: PromptPresenting {
             beforeUnloadAlerts[request.id] = alert
             presenter.present(alert, animated: true)
             if alert.presentingViewController == nil {
-                // Presentation failed: never leave the tab waiting.
+                // Presentation failed. Never leave the tab waiting.
                 alert.onDismissed = nil
                 continuation.resume(returning: .beforeUnload(allowed: false))
             }

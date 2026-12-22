@@ -16,6 +16,9 @@ AGENTS.md
 # Research stuff
 research/
 
+# Local idevice checkout used by JIT pairing tooling
+/support/
+
 # Build artifacts
 dist/
 browser/Reynard/ThirdParty/idevice/libidevice_ffi.a

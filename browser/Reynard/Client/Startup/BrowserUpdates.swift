@@ -40,7 +40,7 @@ final class BrowserUpdates: NSObject {
     private static let versionListKeys = ["versions", "trollstore", "jailbroken"]
     
     // Redval builds are published to the "reynard releases" public share on cloud.redval.ovh.
-    // UserDefaults "ReynardUpdateFeedURL" overrides it (the simulator smoke test points it at a test feed).
+    // UserDefaults "ReynardUpdateFeedURL" overrides it. The simulator smoke test points it at a test feed.
     private static let defaultSourceURL = "https://cloud.redval.ovh/public/api/resources/download?hash=x_HIVsLpIMmmqBWkOySahA&file=/source.json"
     private static var sourceURL: String {
         UserDefaults.standard.string(forKey: "ReynardUpdateFeedURL") ?? defaultSourceURL
@@ -48,7 +48,8 @@ final class BrowserUpdates: NSObject {
     private override init() {
         super.init()
         
-        // Update packages from a previous install (Documents in older builds, now the temporary directory).
+        // Delete update packages from a previous install. Older builds kept them in Documents,
+        // current builds in the temporary directory.
         let fileManager = FileManager.default
         let folders = [fileManager.temporaryDirectory] + fileManager.urls(for: .documentDirectory, in: .userDomainMask)
         for folder in folders {
@@ -144,7 +145,7 @@ final class BrowserUpdates: NSObject {
         return ISO8601DateFormatter().date(from: dateStr)
     }
     
-    /// "0.22.1-dev3" -> [0, 22, 1, 3]. A version without "-devN" is a release and sorts after every devN of the same base.
+    /// "0.22.1-dev3" becomes [0, 22, 1, 3]. A version without "-devN" is a release and sorts after every devN of the same base.
     /// Every build in the feed, newest first.
     var feedVersions: [[String: Any]] {
         guard let sourceData,

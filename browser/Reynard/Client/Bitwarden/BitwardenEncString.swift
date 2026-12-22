@@ -2,10 +2,10 @@
 //  BitwardenEncString.swift
 //  Reynard
 //
-//  Bitwarden EncString type 2 (AesCbc256_HmacSha256_B64): AES-256-CBC + PKCS7,
-//  encrypt-then-MAC with HMAC-SHA256 over (iv || ciphertext). Used on the native
-//  messaging channel with the Bitwarden extension. The 64-byte shared secret is
-//  split 0..<32 = AES key, 32..<64 = MAC key (SymmetricCryptoKey layout).
+//  Bitwarden EncString type 2 (AesCbc256_HmacSha256_B64): AES-256-CBC with PKCS7 padding,
+//  encrypt-then-MAC with HMAC-SHA256 over (iv || ciphertext). The native messaging channel
+//  with the Bitwarden extension uses it. As in the SymmetricCryptoKey layout, bytes 0..<32 of
+//  the 64-byte shared secret are the AES key and bytes 32..<64 are the MAC key.
 //
 
 import CommonCrypto
@@ -19,7 +19,7 @@ struct BitwardenEncString {
     let ct: Data
     let mac: Data
 
-    /// The object form the extension speaks on the wire.
+    /// The object form that the extension sends and receives.
     var wireObject: [String: Any] {
         ["encryptedString": string, "encryptionType": 2,
          "data": ct.base64EncodedString(), "iv": iv.base64EncodedString(), "mac": mac.base64EncodedString()]
@@ -61,7 +61,7 @@ struct BitwardenEncString {
         return BitwardenEncString(iv: iv, ct: ct, mac: mac)
     }
 
-    /// Verifies the MAC (constant time) before decrypting. Returns nil on tamper/bad key.
+    /// Verifies the MAC in constant time before decrypting. Returns nil for tampered data or a wrong key.
     func decrypt(key: BitwardenSymmetricKey) -> Data? {
         let expected = Self.hmac(iv + ct, key: key.macKey)
         guard Self.constantTimeEqual(expected, mac) else { return nil }
@@ -106,9 +106,9 @@ struct BitwardenEncString {
     }
 }
 
-/// Bitwarden SymmetricCryptoKey: 64 bytes = 32 AES + 32 HMAC (legacy type).
-/// A 32-byte key (enc only, no MAC) is accepted by the extension too but all
-/// biometric-channel keys here are 64-byte.
+/// Bitwarden SymmetricCryptoKey of the legacy type: 64 bytes, 32 for AES and 32 for HMAC.
+/// The extension also accepts a 32-byte key, enc only with no MAC, but every
+/// biometric-channel key here is 64 bytes.
 struct BitwardenSymmetricKey {
     let encKey: Data
     let macKey: Data

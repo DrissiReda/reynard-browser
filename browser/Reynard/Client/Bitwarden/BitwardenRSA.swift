@@ -2,10 +2,10 @@
 //  BitwardenRSA.swift
 //  Reynard
 //
-//  setupEncryption handshake crypto: the extension sends its RSA-2048 public key
-//  as base64 DER SPKI (X.509 SubjectPublicKeyInfo); we wrap the 64-byte shared
-//  secret with RSA-OAEP-SHA1 (both OAEP hash and MGF1 are SHA-1, empty label),
-//  matching Bitwarden's rsaEncrypt(..., "sha1").
+//  Crypto for the setupEncryption handshake. The extension sends its RSA-2048 public
+//  key as base64 DER SPKI (X.509 SubjectPublicKeyInfo). We wrap the 64-byte shared
+//  secret with RSA-OAEP-SHA1, like Bitwarden's rsaEncrypt(..., "sha1"). The OAEP hash
+//  and MGF1 are both SHA-1, with an empty label.
 //
 
 import Foundation
@@ -27,7 +27,7 @@ enum BitwardenRSA {
         return ct as Data
     }
 
-    /// Strip the SPKI wrapper to the raw PKCS#1 RSAPublicKey that SecKeyCreateWithData wants.
+    /// Strip the SPKI wrapper to the raw PKCS#1 RSAPublicKey that SecKeyCreateWithData takes.
     /// SPKI = SEQ { SEQ { OID, NULL }, BIT STRING { 0x00, <PKCS1> } }.
     static func pkcs1FromSPKI(_ spki: Data) -> Data? {
         var p = 0
@@ -45,14 +45,14 @@ enum BitwardenRSA {
         // outer SEQUENCE
         guard p < b.count, b[p] == 0x30 else { return nil }; p += 1
         guard readLen() != nil else { return nil }
-        // algorithm SEQUENCE — skip it entirely
+        // algorithm SEQUENCE, skipped
         guard p < b.count, b[p] == 0x30 else { return nil }; p += 1
         guard let algLen = readLen() else { return nil }
         p += algLen
         // BIT STRING
         guard p < b.count, b[p] == 0x03 else { return nil }; p += 1
         guard let bitLen = readLen(), bitLen >= 1, p + bitLen <= b.count else { return nil }
-        // first content byte is the unused-bits count (0) — drop it; rest is PKCS#1
+        // drop the first content byte, the unused-bits count (0); the rest is PKCS#1
         guard b[p] == 0x00 else { return nil }
         return Data(b[(p + 1)..<(p + bitLen)])
     }

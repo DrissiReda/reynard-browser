@@ -491,7 +491,7 @@ public class GeckoSession {
         }
     }
     
-    /// Downloads the PDF at `sourceURL` through Gecko's network stack (shares its cookies and cache).
+    /// Downloads the PDF at `sourceURL` through Gecko's network stack, so the request uses its cookies and cache.
     @MainActor
     public func savePDF(from sourceURL: String) async throws -> URL {
         guard let window else { throw GeckoHandlerError("session window is unavailable") }

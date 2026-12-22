@@ -22,7 +22,7 @@ public struct BlockedTracker {
 
 public protocol ContentBlockingDelegate: AnyObject {
     func contentBlockingDelegate(_ session: GeckoSession, blocked tracker: BlockedTracker)
-    /// Every content blocking event, blocked or not: a third-party URI the page loaded.
+    /// Called for every content blocking event, blocked or not, with the third-party URI the page loaded.
     func contentBlockingDelegate(_ session: GeckoSession, contentFrom uri: String)
 }
 

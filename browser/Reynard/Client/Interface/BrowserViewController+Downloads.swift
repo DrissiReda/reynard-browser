@@ -32,7 +32,7 @@ extension BrowserViewController: DownloadsCoordinatorDelegate {
         toolbarController.expandMinimizedToolbar()
     }
     
-    // Like Safari: offer to open or save a finished download right away.
+    // Like Safari, offer to open or save a finished download right away.
     func downloadsCoordinator(_ coordinator: DownloadsCoordinator, didComplete fileURL: URL) {
         if fileURL.pathExtension.lowercased() == "pkpass",
            let data = try? Data(contentsOf: fileURL),
@@ -74,15 +74,15 @@ extension BrowserViewController: DownloadsCoordinatorDelegate {
         return top
     }
     
-    /// System "Open with" list of apps that take this file type, e.g. Sileo for .deb.
+    /// Shows the system "Open with" list of apps that take this file type, such as Sileo for .deb.
     func presentOpenWith(_ fileURL: URL) {
         let controller = UIDocumentInteractionController(url: fileURL)
         let presenter = topmostPresenter
         let rect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.maxY - 1, width: 1, height: 1)
-        // The controller must outlive the menu: keep it on the presenting view.
+        // The controller must outlive the menu, so keep it on the presenting view.
         objc_setAssociatedObject(presenter.view as Any, &SingleFilePreviewSource.openWithKey, controller, .OBJC_ASSOCIATION_RETAIN)
         if !controller.presentOpenInMenu(from: rect, in: presenter.view, animated: true) {
-            openDownloadedFile(fileURL)   // no app takes it: share sheet / preview
+            openDownloadedFile(fileURL)   // no app takes it, so use the share sheet or preview
         }
     }
 

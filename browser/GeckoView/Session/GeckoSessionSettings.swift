@@ -83,7 +83,7 @@ public struct GeckoSessionSettings: Equatable {
     public let websiteMode: WebsiteModeSetting
     public let pageZoom: PageZoomSetting
     public let language: LanguageSetting
-    /// Separate cookie/storage jar (web apps). Gecko format: gvctx[a-f0-9]+.
+    /// Separate cookie and storage jar for a web app. Gecko format: gvctx[a-f0-9]+.
     public let sessionContextId: String?
     
     public init(

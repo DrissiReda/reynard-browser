@@ -124,7 +124,7 @@ extension BrowserViewController {
     func configureAppLinkBanner() {
         // The clip view sits right above the page and grows with ContentView.topInset, so the
         // banner comes in under the top chrome (status bar, top address bar or tab bar) and
-        // pushes the page down. The page's top is pinned to that chrome by a required constraint.
+        // pushes the page down. A required constraint pins the page's top to that chrome.
         let clip = appLinkBannerClip
         clip.translatesAutoresizingMaskIntoConstraints = false
         clip.clipsToBounds = true
@@ -184,7 +184,7 @@ extension BrowserViewController {
         }
     }
 
-    /// The banner is as tall as the room the page keeps for it (none in fullscreen or search).
+    /// The banner is as tall as the room the page keeps for it. The page keeps none in fullscreen or search.
     func layoutAppLinkBanner() {
         appLinkBannerHeight?.constant = contentView.appliedTopInset
     }
@@ -199,7 +199,7 @@ extension BrowserViewController {
             view.layoutIfNeeded()
             return
         }
-        // Critically damped: the banner and the page move as one, no overshoot.
+        // Critically damped, so the banner and the page move as one with no overshoot.
         UIView.animate(withDuration: visible ? 0.4 : 0.3, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0,
                        options: [.beginFromCurrentState, .allowUserInteraction]) {
             self.view.layoutIfNeeded()

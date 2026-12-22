@@ -87,7 +87,7 @@ private func clearStartupCacheOnGeckoUpdate() {
 
     let fileManager = FileManager.default
     guard let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first else { return }
-    // Gecko's local profile dirs: Caches/mozilla (default) and
+    // Gecko's local profile directories: Caches/mozilla (default) and
     // Caches/<bundle id>/.mozilla (unsandboxed iOS 13).
     let roots = ["mozilla", Bundle.main.bundleIdentifier ?? "mozilla"].map {
         caches.appendingPathComponent($0, isDirectory: true)
@@ -101,7 +101,7 @@ private func clearStartupCacheOnGeckoUpdate() {
                 do { try fileManager.removeItem(at: url) } catch { allRemoved = false }
                 walker.skipDescendants()
             case "cache2":
-                walker.skipDescendants() // HTTP cache: many files, never holds it
+                walker.skipDescendants() // the HTTP cache has many files and never holds a startupCache
             default:
                 break
             }

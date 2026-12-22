@@ -216,7 +216,7 @@ final class TabManager: NSObject {
     private let permissionCoordinator: PermissionCoordinator
     private let pagePrintCoordinator: PagePrintCoordinator
     private let selectionActionCoordinator: SelectionActionCoordinator
-    private let store: TabManagementStore? // nil: web app, no persistence
+    private let store: TabManagementStore? // nil for a web app, which has no persistence
     /// Native-messaging host for the Bitwarden extension's Face ID unlock.
     private let bitwardenHost = BitwardenNativeHost()
     private let faviconStore: FaviconStore
@@ -270,10 +270,10 @@ final class TabManager: NSObject {
         }
     }
     
-    /// A bot check (DataDome) blocks the Safari user agent on a Gecko engine; the Firefox user
+    /// A DataDome bot check blocks the Safari user agent on a Gecko engine; the Firefox user
     /// agent passes. Adds the tab's site to the Firefox user agent sites (Settings > Compatibility > User agent
-    /// overrides), clears its cookies (the bot cookie remembers the blocked browser) and reloads.
-    /// Once per site: a site already on the list is left alone, so a check that still fails can't loop.
+    /// overrides), clears its cookies, since the bot cookie marks the browser as blocked, and reloads.
+    /// Runs once per site. A site already on the list is left alone, so a check that still fails can't loop.
     private func useFirefoxUserAgentAfterBotCheck(in session: GeckoSession) {
         guard !Prefs.CompatibilitySettings.useAndroidUserAgent,
               let tab = tab(for: session),

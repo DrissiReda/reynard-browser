@@ -23,12 +23,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             .compactMap { resolvedBrowserURL(from: $0.url) }
             .first { $0.scheme?.lowercased() == "https" }
         // A web app window SpringBoard kept after its web app info is gone (app reinstalled, data
-        // cleared) has nothing to show: it opens as a browser window.
+        // cleared) has nothing to show, so it opens as a browser window.
         let browserWindow: BrowserWindow
         if session.persistentIdentifier.hasPrefix(Self.webAppPrefix), WebApps.info(clipID).url != nil || launchURL != nil {
             isWebAppScene = true
-            // iOS may also (re)connect a web app window for an unrelated link: the window still
-            // starts on its own page and the link goes to the browser.
+            // iOS may also connect or reconnect a web app window for an unrelated link. The window
+            // still starts on its own page, and the link goes to the browser.
             let startURL = WebApps.info(clipID).url ?? launchURL
             if let launchURL, let startURL, WebApps.normalize(launchURL) != WebApps.normalize(startURL) {
                 DispatchQueue.main.async { self.forwardToBrowser(launchURL) }
@@ -94,7 +94,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneWillEnterForeground(_ scene: UIScene) {
         browserWindow?.setForeground(true)
-        // Opened from Reynard's own icon: back to the browser. A web clip
+        // Opened from Reynard's own icon, so go back to the browser. A web clip
         // launch re-enters web app mode in scene(_:openURLContexts:).
         if !webAppLaunchPending && !isWebAppScene {
             browserWindow?.browser.isStandalone = false
@@ -142,7 +142,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     /// Opens a link in the browser window, creating one when only web app windows are open.
     /// iPhone cannot activate another scene (UISceneErrorDomain 0, "does not support multiple
-    /// scenes"): there Redval Tweaks routes outside links to the browser window in SpringBoard. A
+    /// scenes"), so on iPhone Redval Tweaks routes outside links to the browser window in SpringBoard. A
     /// link that still reaches a web app window loads in it rather than being dropped.
     private func forwardToBrowser(_ url: URL) {
         let browserSession = UIApplication.shared.openSessions.first {

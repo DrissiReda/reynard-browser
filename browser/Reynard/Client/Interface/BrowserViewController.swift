@@ -25,11 +25,11 @@ final class BrowserViewController: UIViewController {
     // MARK: - State
     
     let sessionManager: SessionManager
-    /// Home screen web app scene (own cookies, no tab persistence), else nil.
+    /// Set for a home screen web app scene, which has its own cookies and no tab persistence. Nil otherwise.
     let webAppID: String?
     let webAppStartURL: URL?
-    /// Browser scene only: the tab each web app (by start URL) opened in, so a relaunch of the
-    /// web app returns to that tab and not to some other tab of the same site.
+    /// Used in the browser scene only. Maps each web app's start URL to the tab it opened in, so a
+    /// relaunch of the web app returns to that tab and not to another tab of the same site.
     var webAppTabIDs: [String: UUID] = [:]
     var webAppSplash: UIView?
     private lazy var promptCoordinator = PromptCoordinator(
@@ -165,7 +165,7 @@ final class BrowserViewController: UIViewController {
         }
     }
     
-    /// Web app mode (launched from a home screen web clip): browser chrome hidden.
+    /// Web app mode, for a launch from a home screen web clip. It hides the browser chrome.
     var isStandalone = false {
         didSet {
             guard isStandalone != oldValue else { return }
@@ -787,7 +787,8 @@ final class BrowserViewController: UIViewController {
         if isShowingFullscreenMedia {
             applyFullscreenLayout()
         } else if isStandalone {
-            // .standard keeps the page background behind the status bar (.fullscreen is black, for video).
+            // .standard keeps the page background behind the status bar. The .fullscreen layout is
+            // black, for video.
             contentView.applyLayout(
                 ContentView.LayoutState(mode: .standard),
                 topAnchor: view.safeAreaLayoutGuide.topAnchor,

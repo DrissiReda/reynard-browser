@@ -3,9 +3,9 @@
 //  Reynard
 //
 //  Settings row to enroll the Bitwarden vault for Face ID unlock. Enrolling
-//  logs into Bitwarden/vaultwarden once, derives the account's user key and
-//  stores it behind Face ID; the master password is never saved. After that
-//  the Bitwarden extension unlocks via Face ID (see BitwardenNativeHost).
+//  logs into Bitwarden or Vaultwarden once, derives the account's user key and
+//  stores it so that reading it needs Face ID. The master password is never saved.
+//  After that the Bitwarden extension unlocks via Face ID (see BitwardenNativeHost).
 //
 
 import UIKit
@@ -85,7 +85,7 @@ final class BitwardenSettingsSection: NSObject {
 
     private func enroll(server: String, email: String, password: String, from vc: UIViewController) {
         guard let url = URL(string: server), !email.isEmpty, !password.isEmpty else {
-            showResult(ok: false, message: NSLocalizedString("Enter server, email and master password.", comment: ""), from: vc)
+            showResult(ok: false, message: NSLocalizedString("Enter the server, email and master password.", comment: ""), from: vc)
             return
         }
         guard url.scheme?.lowercased() == "https", !(url.host ?? "").isEmpty else {

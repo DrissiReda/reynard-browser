@@ -50,7 +50,8 @@ final class UniversalLinkManager {
     private var handoffTasks: [HandoffKey: Task<Bool, Never>] = [:]
     private var failedHandoffs = Set<HandoffKey>()
     // A navigation that started from a tap or an incoming link. Its redirects (HTTP or meta refresh)
-    // may open an app for 10 s, but never one for the site the chain started on: that app sent the link.
+    // may open an app for 10 seconds, but never the app for the site the chain started on, because
+    // that app sent the link.
     private struct HandoffChain {
         let originDomain: String
         let start: Date
@@ -58,7 +59,7 @@ final class UniversalLinkManager {
         var isActive: Bool { Date().timeIntervalSince(start) < 10 }
     }
     private var chains: [ObjectIdentifier: HandoffChain] = [:]
-    // Loop guard: last time Reynard opened an app for a web link.
+    // The last time Reynard opened an app for a web link, used as a loop guard.
     private var lastHandoff: Date?
     
     func decideHandoff(
@@ -145,8 +146,8 @@ final class UniversalLinkManager {
         return didOpen ? .deny : .allow
     }
     
-    /// A link from another app: iOS already chose not to open an app for it, so only its redirects
-    /// to another site may. Skipped right after Reynard opened an app, which may be bouncing back.
+    /// Called for a link from another app. iOS already chose not to open an app for it, so only its
+    /// redirects to another site may. Skipped right after Reynard opened an app, which may be bouncing back.
     func allowRedirectHandoff(in session: GeckoSession, from url: URL) {
         guard let host = url.host,
               lastHandoff.map({ Date().timeIntervalSince($0) >= 10 }) ?? true else {
@@ -155,8 +156,8 @@ final class UniversalLinkManager {
         chains[ObjectIdentifier(session)] = HandoffChain(originDomain: Self.baseDomain(host), start: Date())
     }
     
-    /// Gecko on iOS never reports HTTP redirects as load requests (only Android does), so a chain
-    /// started by a tap or an incoming link is checked again when a page from another site commits.
+    /// Gecko reports HTTP redirects as load requests only on Android, so on iOS a chain started by
+    /// a tap or an incoming link is checked again when a page from another site commits.
     @MainActor
     func handoffCommittedPage(_ url: URL, in session: GeckoSession) async -> Bool {
         guard Prefs.BrowsingSettings.openLinksInExternalApps, !session.isPrivateMode,
@@ -181,7 +182,7 @@ final class UniversalLinkManager {
         return true
     }
     
-    /// "shop.amazon.co.uk" -> "amazon.co.uk", "www.dealabs.com" -> "dealabs.com".
+    /// Turns "shop.amazon.co.uk" into "amazon.co.uk" and "www.dealabs.com" into "dealabs.com".
     static func baseDomain(_ host: String) -> String {
         let labels = host.lowercased().split(separator: ".")
         guard labels.count > 2 else { return labels.joined(separator: ".") }

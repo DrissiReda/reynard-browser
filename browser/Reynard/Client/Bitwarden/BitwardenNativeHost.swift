@@ -2,16 +2,16 @@
 //  BitwardenNativeHost.swift
 //  Reynard
 //
-//  Reynard plays the role of the Bitwarden desktop app: the native-messaging
-//  host the official Bitwarden extension talks to for "unlock with biometrics".
-//  The extension's connectNative("com.8bit.bitwarden") is routed by GeckoView
-//  into an AddonPort (see AddonMessaging.swift); this class answers the
-//  Bitwarden native-messaging protocol on that port and gates the vault user
-//  key behind Face ID (BiometricKeyStore).
+//  Reynard is the native-messaging host that the official Bitwarden extension
+//  connects to for "unlock with biometrics", in place of the Bitwarden desktop app.
+//  GeckoView routes the extension's connectNative("com.8bit.bitwarden") into an
+//  AddonPort (see AddonMessaging.swift). This class answers the Bitwarden
+//  native-messaging protocol on that port and returns the vault user key only
+//  after Face ID (BiometricKeyStore).
 //
 //  Protocol: setupEncryption (RSA-OAEP-SHA1 wrap of a 64-byte shared secret),
-//  then an EncString type-2 channel. The user key is obtained once by
-//  BitwardenAuthClient enrollment and stored keyed by the Bitwarden account id.
+//  then an EncString type-2 channel. BitwardenAuthClient enrollment gets the user
+//  key once, and BiometricKeyStore keeps it under the Bitwarden account id.
 //
 
 import Foundation
@@ -24,20 +24,20 @@ final class BitwardenNativeHost: AddonMessageDelegate, AddonPortDelegate {
 
     private let store = BiometricKeyStore()
     private var ports: [ObjectIdentifier: AddonPort] = [:]
-    /// Shared AES+HMAC secret per extension appId (survives across its messages).
+    /// Shared AES and HMAC secret per extension appId, kept across that appId's messages.
     private var secrets: [String: BitwardenSymmetricKey] = [:]
 
     /// appIds seen per port, so their secrets can be dropped on disconnect.
     private var portAppIds: [ObjectIdentifier: Set<String>] = [:]
     private var runtimeRegistered = false
-    /// Face ID in flight per userId; concurrent requests share one prompt.
+    /// Callbacks waiting on a Face ID prompt, per userId. Concurrent requests share one prompt.
     private var unlockWaiters: [String: [(Bool, String?) -> Void]] = [:]
 
     func register(for session: GeckoSession) {
         session.setAddonMessageDelegate(self, extensionID: Self.extensionID, nativeApp: Self.nativeApp)
         // Bitwarden's biometric handshake runs in its background service worker,
-        // which has no tab session: connectNative dispatches on the runtime
-        // dispatcher, so we must register there too.
+        // which has no tab session, so connectNative dispatches on the runtime
+        // dispatcher. We must register there too.
         guard !runtimeRegistered else { return }
         runtimeRegistered = true
         AddonRuntime.shared.setRuntimeAddonMessageDelegate(self, extensionID: Self.extensionID, nativeApp: Self.nativeApp)
@@ -67,7 +67,7 @@ final class BitwardenNativeHost: AddonMessageDelegate, AddonPortDelegate {
         let inner = outer["message"]
         portAppIds[ObjectIdentifier(port), default: []].insert(appId)
 
-        // Handshake is plaintext.
+        // The handshake is plaintext.
         if let m = inner as? [String: Any], (m["command"] as? String) == "setupEncryption" {
             handleSetupEncryption(m, appId: appId, port: port)
             return
@@ -76,7 +76,7 @@ final class BitwardenNativeHost: AddonMessageDelegate, AddonPortDelegate {
         guard let key = secrets[appId], let enc = BitwardenEncString(wire: inner),
               let pt = enc.decrypt(key: key),
               let payload = (try? JSONSerialization.jsonObject(with: pt)) as? [String: Any] else {
-            // No session secret / undecryptable: ask the extension to re-handshake.
+            // With no session secret or an undecryptable message, ask the extension to redo the handshake.
             port.postMessage(["command": "invalidateEncryption", "appId": appId])
             return
         }
@@ -139,7 +139,7 @@ final class BitwardenNativeHost: AddonMessageDelegate, AddonPortDelegate {
         return 0
     }
 
-    /// Runs Face ID off the main actor (SecItemCopyMatching blocks on the prompt).
+    /// Runs Face ID off the main actor, because SecItemCopyMatching blocks while the prompt is shown.
     private func unlock(userId: String?, reason: String, completion: @escaping (Bool, String?) -> Void) {
         guard let userId else { completion(false, nil); return }
         if unlockWaiters[userId] != nil {

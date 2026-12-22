@@ -6,9 +6,9 @@
 import UIKit
 import Darwin
 
-// Web apps: "Add to Home Screen" writes a web clip the way Safari does (private
-// UIWebClip + SpringBoard's addWebClipToHomeScreen, entitlement in
-// Reynard.private.entitlements). The clip holds the plain site URL and names
+// "Add to Home Screen" writes a web clip the way Safari does, through the private
+// UIWebClip and SpringBoard's addWebClipToHomeScreen. The entitlement for that is in
+// Reynard.private.entitlements. The clip holds the plain site URL and names
 // Reynard as its app, so tapping it opens the site here without browser chrome
 // (see isStandalone). WebApps remembers the start URL to tell such a launch
 // from an ordinary link.
@@ -32,7 +32,7 @@ extension BrowserViewController {
         return WebApps.normalize(url) == WebApps.normalize(start)
     }
 
-    /// Standalone web app: its single tab, recreated if ever closed.
+    /// Creates the standalone web app's single tab, and recreates it if it is ever closed.
     func startWebApp() {
         tabManager.createTab(selecting: true, mode: .regular, url: webAppStartURL?.absoluteString, loadImmediately: true)
     }
@@ -51,7 +51,7 @@ extension BrowserViewController {
         return color.isDarkCSS ? .lightContent : .darkContent
     }
 
-    /// Safari-like launch screen, removed on first page load (or after 8 s).
+    /// Safari-like launch screen, removed on the first page load or after 8 seconds.
     func installWebAppSplash() {
         let info = webAppInfo
         view.backgroundColor = UIColor(cssHex: info.theme) ?? .systemBackground
@@ -106,8 +106,8 @@ extension BrowserViewController {
             let typed = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespaces)
             let label = (typed?.isEmpty == false ? typed : nil) ?? name
             WebApps.add(startURL)
-            // The tab often has no icon loaded yet: fetch the site's largest (manifest or
-            // apple-touch-icon) first, else the clip shows a blank tile.
+            // The tab often has no icon loaded yet, so first fetch the site's largest icon
+            // (manifest or apple-touch-icon). Otherwise the clip shows a blank tile.
             Task { @MainActor in
                 let fetched = await FaviconStore.shared.favicon(for: url, webAppManifest: manifest)
                 let icon = fetched ?? tab.favicon ?? WebClip.letterIcon(label)
@@ -127,8 +127,8 @@ extension BrowserViewController {
     }
 }
 
-/// Start URLs of installed web apps: a plain https clip URL opened from the
-/// home screen is recognised by this list, no custom scheme needed.
+/// Start URLs of installed web apps. Matching against this list identifies a plain https
+/// clip URL opened from the home screen, so the clip needs no custom scheme.
 enum WebApps {
     private static let key = "webAppStartURLs"
     static func add(_ url: URL) {
@@ -168,7 +168,7 @@ enum WebClip {
     /// Writes ~/Library/WebClips/<id>.webclip (UIWebClip createOnDisk) and asks
     /// SpringBoard to show it. Returns the clip id, nil when UIKit refused to write it.
     static func install(label: String, startURL: URL, icon: UIImage?) -> String? {
-        // SpringBoard rejects (KERN_INVALID_ARGUMENT) any identifier that is not 32 hex characters.
+        // SpringBoard rejects any identifier that is not 32 hex characters with KERN_INVALID_ARGUMENT.
         let identifier = UUID().uuidString.replacingOccurrences(of: "-", with: "")
         guard let cls = NSClassFromString("UIWebClip") as? NSObject.Type,
               let clip = cls.perform(NSSelectorFromString("webClipWithIdentifier:"), with: identifier)?
@@ -185,7 +185,7 @@ enum WebClip {
         let create = NSSelectorFromString("createOnDisk")
         guard let imp = clip.method(for: create), unsafeBitCast(imp, to: BoolCall.self)(clip, create) else { return nil }
         // SpringBoard reads the clip from /var/mobile/Library/WebClips. If UIKit wrote it into the
-        // app container instead, copy it there (the app runs without a sandbox).
+        // app container instead, copy it there. The app runs without a sandbox, so it can.
         let path = (cls.perform(NSSelectorFromString("pathForWebClipWithIdentifier:"), with: identifier)?
             .takeUnretainedValue() as? String) ?? ""
         let shared = "/var/mobile/Library/WebClips/\(identifier).webclip"
@@ -266,7 +266,7 @@ final class AddToHomeScreenActivity: UIActivity {
 }
 
 extension UIColor {
-    /// CSS #rgb / #rrggbb.
+    /// Parses CSS #rgb or #rrggbb.
     convenience init?(cssHex: String?) {
         guard var h = cssHex?.trimmingCharacters(in: .whitespaces), h.hasPrefix("#") else { return nil }
         h.removeFirst()

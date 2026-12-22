@@ -42,8 +42,8 @@ final class BrowserWindowManager {
     
     // MARK: - Window Lifecycle
     
-    /// Home screen web app window: own cookies, one unpersisted tab. Registered like any window so
-    /// AddonEventRouter shows its extension UI (Bitwarden, passkeys) in it.
+    /// Connects a home screen web app window, with its own cookies and one unpersisted tab. It is
+    /// registered like any window, so AddonEventRouter shows its extension UI (Bitwarden, passkeys) in it.
     func connectWebApp(_ windowScene: UIWindowScene, webAppID: String, startURL: URL?) -> BrowserWindow {
         let window = BrowserWindow(windowScene: windowScene, startup: nil, webAppID: webAppID, startURL: startURL)
         windows.append(window)

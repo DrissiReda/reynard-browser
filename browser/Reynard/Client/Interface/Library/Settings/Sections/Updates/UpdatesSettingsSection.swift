@@ -122,7 +122,7 @@ final class UpdatesSettingsSection {
         return rows
     }
     
-    /// Feed versions other than the installed one, newest first: the way back after a bad update.
+    /// Feed versions other than the installed one, newest first, for rolling back after a bad update.
     private var otherVersions: [[String: Any]] {
         let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         return BrowserUpdates.shared.feedVersions.filter {
@@ -204,7 +204,8 @@ final class UpdatesSettingsSection {
         opensInTrollStore: Bool = false,
         viewController: UIViewController
     ) {
-        // Temporary directory: the package is not kept (BrowserUpdates also deletes it at launch).
+        // Use the temporary directory, because the package is not kept. BrowserUpdates also deletes it
+        // at launch.
         let destinationURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
         if isDownloadedUpdateCurrent(at: destinationURL, expectedSize: expectedSize) {
             installDownloadedUpdate(at: destinationURL, opensInTrollStore: opensInTrollStore, from: viewController)
@@ -218,7 +219,7 @@ final class UpdatesSettingsSection {
         
         let session = URLSession(configuration: .default)
         let task = session.downloadTask(with: url) { [weak self, weak viewController, weak alert] location, _, error in
-            // The system deletes `location` when this handler returns: move it before going async.
+            // The system deletes `location` when this handler returns, so move it before going async.
             let moveError: Error? = location.flatMap { location in
                 try? FileManager.default.removeItem(at: destinationURL)
                 do {
@@ -296,8 +297,9 @@ final class UpdatesSettingsSection {
     
     private func installDownloadedUpdate(at updateFileURL: URL, opensInTrollStore: Bool, from viewController: UIViewController) {
         if opensInTrollStore, openInTrollStore(updateFileURL) {
-            // On a real device the private open can fail without an error: TrollStore never comes
-            // to the front. Reynard still being active after 3 s means that; offer the share sheet.
+            // On a real device the private open can fail without an error, and TrollStore never comes
+            // to the front. If Reynard is still active after 3 seconds, the open failed, so offer the
+            // share sheet.
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak viewController] in
                 guard UIApplication.shared.applicationState == .active, let self, let viewController else { return }
                 self.shareDownloadedUpdate(at: updateFileURL, from: viewController)

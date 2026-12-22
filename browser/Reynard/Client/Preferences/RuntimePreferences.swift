@@ -55,13 +55,13 @@ enum RuntimePreferences {
             ])
         }
         
-        // No web push / web notifications (battery)
+        // No web push or web notifications, to save battery
         GeckoRuntime.setDefaultPrefs([
             "dom.push.enabled": false,
             "dom.webnotifications.enabled": false
         ])
         
-        // Battery: no speculative network work, or telemetry
+        // To save battery: no speculative network work and no telemetry
         GeckoRuntime.setDefaultPrefs([
             "network.dns.disablePrefetch": true,
             "network.prefetch-next": false,

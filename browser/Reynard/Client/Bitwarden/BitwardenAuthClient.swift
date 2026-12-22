@@ -2,7 +2,7 @@
 //  BitwardenAuthClient.swift
 //  Reynard
 //
-//  One-time enrollment: log into Bitwarden/vaultwarden with the master password,
+//  One-time enrollment: log into Bitwarden or Vaultwarden with the master password,
 //  derive the account's user key, and hand it to BiometricKeyStore. After this
 //  the extension unlocks via Face ID and the master password is never stored.
 //
@@ -33,7 +33,7 @@ struct BitwardenEnrolledKey {
 }
 
 struct BitwardenAuthClient {
-    let baseURL: URL          // e.g. https://warden.redval.ovh
+    let baseURL: URL          // for example https://warden.redval.ovh
     var session: URLSession = .shared
 
     // MARK: - Crypto primitives (pure, unit-tested)
@@ -65,8 +65,9 @@ struct BitwardenAuthClient {
         try pbkdf2SHA256(password: masterKey, salt: Data(password.utf8), iterations: 1).base64EncodedString()
     }
 
-    /// HKDF-SHA256 expand-only (masterKey is already a 32-byte PRK), BW stretch.
-    /// 32-byte outputs = a single HMAC block (T(1)), so no counter loop is needed.
+    /// Bitwarden's key stretch. It runs only the HKDF-SHA256 expand step, because masterKey is
+    /// already a 32-byte PRK. Each 32-byte output is a single HMAC block, T(1), so no counter loop
+    /// is needed.
     static func stretch(masterKey: Data) -> BitwardenSymmetricKey {
         func expand(_ info: String) -> Data {
             hmacSHA256(key: masterKey, data: Data(info.utf8) + Data([0x01]))
@@ -90,7 +91,8 @@ struct BitwardenAuthClient {
     }
 
     /// Decrypt the protected user key EncString using the stretched master key.
-    /// Type 2 = stretched (enc+mac). Type 0 = masterKey as enc only (legacy, no MAC).
+    /// Type 2 uses the stretched key, enc and mac. Type 0, the legacy format with no MAC, uses
+    /// masterKey as the enc key.
     static func unwrapUserKey(protectedKey: String, masterKey: Data) -> Data? {
         if protectedKey.hasPrefix("2.") {
             guard let enc = BitwardenEncString(parsing: protectedKey) else { return nil }
@@ -115,7 +117,7 @@ struct BitwardenAuthClient {
             throw BitwardenAuthError.badKdfIterations(pre.iterations)
         }
         let iterations = pre.iterations
-        // PBKDF2 at 600k+ iterations blocks for seconds: keep it off the main actor.
+        // PBKDF2 with 600,000 or more iterations blocks for seconds, so keep it off the main actor.
         let (mk, hash) = try await Task.detached {
             let mk = try Self.masterKey(password: password, email: email, iterations: iterations)
             return (mk, try Self.masterPasswordHash(masterKey: mk, password: password))

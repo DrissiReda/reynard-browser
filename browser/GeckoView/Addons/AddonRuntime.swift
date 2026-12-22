@@ -31,7 +31,7 @@ public final class AddonRuntime: NSObject, GeckoEventListenerInternal {
 
     // Native-messaging delegates for background-script ports. Background
     // scripts have no tab session, so connectNative dispatches on the runtime
-    // dispatcher, not a per-session one. Keyed by extensionID + nativeApp.
+    // dispatcher, not a per-session one. Keyed by extensionID and nativeApp.
     var runtimeMessageDelegates: [AddonMessageRegistrationKey: WeakAddonMessageDelegate] = [:]
     
     public var installedAddons: [Addon] {

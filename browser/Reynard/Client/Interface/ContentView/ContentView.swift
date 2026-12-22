@@ -95,7 +95,7 @@ final class ContentView: UIView {
     var onAppearanceChanged: (() -> Void)?
     
     /// Room kept free above the page, for the app link banner. Only the standard layout
-    /// keeps it: no banner over fullscreen video or a focused search.
+    /// keeps it, so no banner covers fullscreen video or a focused search.
     var topInset: CGFloat = 0 {
         didSet { updateTopInset() }
     }
