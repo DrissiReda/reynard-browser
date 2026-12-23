@@ -31,6 +31,8 @@
 
 #define POSIX_SPAWN_PERSONA_FLAGS_OVERRIDE 1
 
+extern char **environ;
+
 CFTypeRef SecTaskCopyValueForEntitlement(void *task, NSString *entitlement, CFErrorRef _Nullable *error);
 void *SecTaskCreateFromSelf(CFAllocatorRef allocator);
 
@@ -71,7 +73,13 @@ int spawnRoot(NSString *path, NSArray<NSString *> *args) {
 #endif
     
     pid_t taskPID = 0;
-    int spawnError = posix_spawn(&taskPID, path.fileSystemRepresentation, NULL, &attributes, argv, NULL);
+#if TARGET_OS_SIMULATOR
+    // Simulator binaries abort in dyld_sim without the simulator's environment.
+    char **environment = environ;
+#else
+    char **environment = NULL;
+#endif
+    int spawnError = posix_spawn(&taskPID, path.fileSystemRepresentation, NULL, &attributes, argv, environment);
     
     posix_spawnattr_destroy(&attributes);
     for (NSUInteger index = 0; index < argCount; index++) free(argv[index]);
@@ -87,7 +95,8 @@ int spawnRoot(NSString *path, NSArray<NSString *> *args) {
         }
     } while (!WIFEXITED(status) && !WIFSIGNALED(status));
     
-    return WEXITSTATUS(status);
+    // A killed tool has no exit status: report it as a failure, like a shell does (128 + signal).
+    return WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
 }
 
 NSString *trollStoreHelperPath(void) {
