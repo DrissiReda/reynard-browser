@@ -193,11 +193,45 @@ final class UpdatesSettingsSection {
     }
     
     private func installWithTrollStore(_ packageURL: URL, helper: String, from viewController: UIViewController) {
-        let alert = UIAlertController(title: NSLocalizedString("Installing Update", comment: ""), message: NSLocalizedString("TrollStore is installing the update.", comment: ""), preferredStyle: .alert)
+        // On an update TrollStore's installer closes Reynard before it replaces the app, so the result alerts
+        // below show only when it did not get that far.
+        let alert = UIAlertController(title: NSLocalizedString("Installing Update", comment: ""), message: NSLocalizedString("TrollStore is installing the update. Reynard closes when TrollStore replaces it. Then open Reynard again.", comment: ""), preferredStyle: .alert)
+        // The installer reports no progress: a spinner and the time since it started show that it runs.
+        let spinner = UIActivityIndicatorView(style: .medium)
+        spinner.startAnimating()
+        let elapsedLabel = UILabel()
+        elapsedLabel.font = .monospacedDigitSystemFont(ofSize: UIFont.smallSystemFontSize, weight: .regular)
+        elapsedLabel.textColor = .secondaryLabel
+        let started = Date()
+        let showElapsed = {
+            let seconds = Int(Date().timeIntervalSince(started))
+            elapsedLabel.text = String(format: NSLocalizedString("%d:%02d elapsed", comment: ""), seconds / 60, seconds % 60)
+        }
+        showElapsed()
+        let timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in showElapsed() }
+        let stack = UIStackView(arrangedSubviews: [spinner, elapsedLabel])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let content = UIViewController()
+        content.view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: content.view.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: content.view.centerYAnchor),
+        ])
+        content.preferredContentSize = CGSize(width: 0, height: 64)
+        // UIAlertController's private content view controller sits between the message and the buttons.
+        alert.setValue(content, forKey: "contentViewController")
+        // Keep the screen on while the install runs.
+        let idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled
+        UIApplication.shared.isIdleTimerDisabled = true
         viewController.present(alert, animated: true) {
             DispatchQueue.global(qos: .userInitiated).async {
                 let status = spawnRoot(helper, ["install", packageURL.path])
                 DispatchQueue.main.async { [weak self, weak viewController] in
+                    timer.invalidate()
+                    UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled
                     guard let viewController else { return }
                     SettingsViewUtils.dismissPresentedAlert(alert, from: viewController) {
                         // Like TrollStore: 182 (reboot required) and 184 (warning) still installed the app.

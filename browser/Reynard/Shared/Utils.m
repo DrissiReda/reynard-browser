@@ -71,6 +71,9 @@ int spawnRoot(NSString *path, NSArray<NSString *> *args) {
     posix_spawnattr_set_persona_uid_np(&attributes, 0);
     posix_spawnattr_set_persona_gid_np(&attributes, 0);
 #endif
+    // Its own process group: TrollStore's installer closes Reynard on an update and must not end with it.
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+    posix_spawnattr_setpgroup(&attributes, 0);
     
     pid_t taskPID = 0;
 #if TARGET_OS_SIMULATOR
