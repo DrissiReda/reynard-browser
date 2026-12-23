@@ -15,6 +15,7 @@
 }
 - (BOOL)enableJITForPID:(int32_t)pid hasTXMSupport:(BOOL)h error:(NSError **)e { return YES; }
 - (void)detachAllJITSessions {}
+- (void)prewarm {}
 @end
 #else
 #import "JITErrors.h"

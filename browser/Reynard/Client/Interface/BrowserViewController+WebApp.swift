@@ -20,7 +20,7 @@ extension BrowserViewController {
            let tab = tabManager.regularTabs.first(where: { $0.id == id }) {
             tabManager.selectTab(tab)
         } else {
-            webAppTabIDs[url.absoluteString] = tabManager.openExternalURL(url)?.id
+            webAppTabIDs[url.absoluteString] = tabManager.openExternalInput(url.absoluteString)?.id
         }
         isStandalone = true
     }
@@ -109,7 +109,7 @@ extension BrowserViewController {
             // The tab often has no icon loaded yet, so first fetch the site's largest icon
             // (manifest or apple-touch-icon). Otherwise the clip shows a blank tile.
             Task { @MainActor in
-                let fetched = await FaviconStore.shared.favicon(for: url, webAppManifest: manifest)
+                let fetched = await FaviconStore.shared.favicon(forLoadedPageURL: url, webAppManifest: manifest)
                 let icon = fetched ?? tab.favicon ?? WebClip.letterIcon(label)
                 if let clipID = WebClip.install(label: label, startURL: startURL, icon: icon) {
                     WebApps.setInfo(clipID, WebApps.Info(

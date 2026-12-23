@@ -112,9 +112,9 @@ final class DownloadsCoordinator {
             sourceURL: sourceURL,
             mimeType: response.mimeType
         )
-        // Wallet passes open the add sheet right away, like Safari.
-        let isWalletPass = response.mimeType?.lowercased() == "application/vnd.apple.pkpass"
-            || fileName.lowercased().hasSuffix(".pkpass")
+        // Wallet passes open the add sheet right away, like Safari. Decide by the file name only:
+        // what happens after the download depends on the extension, and a page controls the MIME type.
+        let isWalletPass = fileName.lowercased().hasSuffix(".pkpass")
         guard !response.skipConfirmation, !isWalletPass else {
             startDownload(response, fileName: fileName, isPrivate: isPrivate)
             return

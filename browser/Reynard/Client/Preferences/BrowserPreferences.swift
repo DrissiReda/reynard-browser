@@ -49,7 +49,7 @@ final class BrowserPreferences {
             
             // JIT
             key("JITSettings", "isJITEnabled"): false,
-
+            
             // Experimental
             key("ExperimentalSettings", "isVPNFreeJITEnabled"): false,
             

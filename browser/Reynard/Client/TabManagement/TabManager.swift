@@ -276,7 +276,7 @@ final class TabManager: NSObject {
     /// Runs once per site. A site already on the list is left alone, so a check that still fails can't loop.
     private func useFirefoxUserAgentAfterBotCheck(in session: GeckoSession) {
         guard !Prefs.CompatibilitySettings.useAndroidUserAgent,
-              let tab = tab(for: session),
+              let tab = tab(for: session), !tab.isPrivate,
               let url = tab.url, var host = DomainMatcher.host(from: url) else { return }
         if host.hasPrefix("www.") { host.removeFirst(4) }
         var domains = Prefs.CompatibilitySettings.androidUserAgentDomains
@@ -470,7 +470,7 @@ final class TabManager: NSObject {
             return
         }
         
-        store.loadThumbnail(for: tab.id) { [weak self, weak tab] thumbnail in
+        store?.loadThumbnail(for: tab.id) { [weak self, weak tab] thumbnail in
             guard let self,
                   let tab,
                   let thumbnail,

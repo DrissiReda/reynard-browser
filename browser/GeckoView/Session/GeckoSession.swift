@@ -497,8 +497,9 @@ public class GeckoSession {
         guard let window else { throw GeckoHandlerError("session window is unavailable") }
         let tempURL = try await savePDFDocument(from: sourceURL, using: window)
         // Give the file its real name so Files and the share sheet show it.
-        var name = URL(string: sourceURL)?.lastPathComponent ?? ""
-        if name.isEmpty || name == "/" { name = "document.pdf" }
+        // lastPathComponent decodes "%2F": keep the name inside the folder below.
+        var name = (URL(string: sourceURL)?.lastPathComponent ?? "").replacingOccurrences(of: "/", with: "_")
+        if name.isEmpty || name.hasPrefix(".") { name = "document.pdf" }
         if !name.lowercased().hasSuffix(".pdf") { name += ".pdf" }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let named = dir.appendingPathComponent(name)

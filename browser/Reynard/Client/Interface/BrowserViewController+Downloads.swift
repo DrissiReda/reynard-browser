@@ -46,7 +46,7 @@ extension BrowserViewController: DownloadsCoordinatorDelegate {
             presentOpenWith(fileURL)
             return
         }
-        if UIApplication.shared.topViewController() is UIAlertController { return }
+        if UIApplication.shared.topViewController(in: view.window) is UIAlertController { return }
         AlertPresenter.show(
             title: String(format: NSLocalizedString("\"%@\" Downloaded", comment: "File name"), fileURL.lastPathComponent),
             message: nil,
