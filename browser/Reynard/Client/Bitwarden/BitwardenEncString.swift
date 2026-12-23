@@ -54,8 +54,7 @@ struct BitwardenEncString {
     // MARK: - Crypto
 
     static func encrypt(_ plaintext: Data, key: BitwardenSymmetricKey) -> BitwardenEncString {
-        var iv = Data(count: 16)
-        _ = iv.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
+        let iv = randomBytes(16)
         let ct = aesCBC(plaintext, key: key.encKey, iv: iv, encrypt: true)!
         let mac = Self.hmac(iv + ct, key: key.macKey)
         return BitwardenEncString(iv: iv, ct: ct, mac: mac)
@@ -120,8 +119,15 @@ struct BitwardenSymmetricKey {
     }
 
     static func random() -> (key: BitwardenSymmetricKey, raw: Data) {
-        var raw = Data(count: 64)
-        _ = raw.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 64, $0.baseAddress!) }
+        let raw = randomBytes(64)
         return (BitwardenSymmetricKey(raw)!, raw)
     }
+}
+
+/// Never returns a predictable key: a failing system random generator stops the app.
+private func randomBytes(_ count: Int) -> Data {
+    var data = Data(count: count)
+    let status = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, count, $0.baseAddress!) }
+    precondition(status == errSecSuccess, "SecRandomCopyBytes failed: \(status)")
+    return data
 }

@@ -9,22 +9,11 @@ import Darwin
 // "Add to Home Screen" writes a web clip the way Safari does, through the private
 // UIWebClip and SpringBoard's addWebClipToHomeScreen. The entitlement for that is in
 // Reynard.private.entitlements. The clip holds the plain site URL and names
-// Reynard as its app, so tapping it opens the site here without browser chrome
-// (see isStandalone). WebApps remembers the start URL to tell such a launch
-// from an ordinary link.
+// Reynard as its app. Redval Tweaks makes SpringBoard open it in its own web app window
+// (scene "com.apple.webapp-<clip id>") with its own cookies. Without the tweak the clip
+// opens as an ordinary tab.
 
 extension BrowserViewController {
-    /// Opens a web app launched from its home screen web clip.
-    func openWebApp(_ url: URL) {
-        if let id = webAppTabIDs[url.absoluteString],
-           let tab = tabManager.regularTabs.first(where: { $0.id == id }) {
-            tabManager.selectTab(tab)
-        } else {
-            webAppTabIDs[url.absoluteString] = tabManager.openExternalInput(url.absoluteString)?.id
-        }
-        isStandalone = true
-    }
-
     /// Whether a URL opened from outside is this web app's own launch (its start URL). Like
     /// Safari web apps, a web app window never takes other links, even from the same site.
     func webAppOwns(_ url: URL) -> Bool {
@@ -40,6 +29,8 @@ extension BrowserViewController {
     func loadInWebApp(_ url: URL) {
         loadViewIfNeeded()
         guard let tab = tabManager.selectedTab else { return startWebApp() }
+        // Tapping the icon of an open web app keeps its page, like Safari.
+        guard tab.url == nil else { return }
         tabManager.browse(to: url.absoluteString, in: tab)
     }
 
@@ -91,7 +82,11 @@ extension BrowserViewController {
     }
 
     func addToHomeScreen(tab: Tab, url: URL) {
-        let manifest = tab.webAppManifest ?? [:]
+        var manifest = tab.webAppManifest ?? [:]
+        // A tab keeps the last manifest it got, which may belong to a site visited before.
+        if let start = (manifest["start_url"] as? String).flatMap(URL.init(string:)), start.host != url.host {
+            manifest = [:]
+        }
         let name = (manifest["short_name"] as? String) ?? (manifest["name"] as? String) ?? tab.title
         let startURL = (manifest["start_url"] as? String).flatMap(URL.init(string:)) ?? url
 
@@ -105,7 +100,6 @@ extension BrowserViewController {
         alert.addAction(UIAlertAction(title: NSLocalizedString("Add", comment: ""), style: .default) { [weak self] _ in
             let typed = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespaces)
             let label = (typed?.isEmpty == false ? typed : nil) ?? name
-            WebApps.add(startURL)
             // The tab often has no icon loaded yet, so first fetch the site's largest icon
             // (manifest or apple-touch-icon). Otherwise the clip shows a blank tile.
             Task { @MainActor in
@@ -127,18 +121,8 @@ extension BrowserViewController {
     }
 }
 
-/// Start URLs of installed web apps. Matching against this list identifies a plain https
-/// clip URL opened from the home screen, so the clip needs no custom scheme.
+/// What each web app window needs, per clip id.
 enum WebApps {
-    private static let key = "webAppStartURLs"
-    static func add(_ url: URL) {
-        let urls = Set((UserDefaults.standard.stringArray(forKey: key) ?? []) + [normalize(url)])
-        UserDefaults.standard.set(Array(urls), forKey: key)
-    }
-    static func contains(_ url: URL) -> Bool {
-        (UserDefaults.standard.stringArray(forKey: key) ?? []).contains(normalize(url))
-    }
-
     struct Info {
         var url: URL?
         var name: String
@@ -271,6 +255,7 @@ extension UIColor {
         guard var h = cssHex?.trimmingCharacters(in: .whitespaces), h.hasPrefix("#") else { return nil }
         h.removeFirst()
         if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
+        if h.count == 8 { h.removeLast(2) } // Gecko's processed manifest gives #rrggbbaa
         guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
         self.init(red: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
     }

@@ -218,7 +218,7 @@ final class TabManager: NSObject {
     private let selectionActionCoordinator: SelectionActionCoordinator
     private let store: TabManagementStore? // nil for a web app, which has no persistence
     /// Native-messaging host for the Bitwarden extension's Face ID unlock.
-    private let bitwardenHost = BitwardenNativeHost()
+    private let bitwardenHost = BitwardenNativeHost.shared
     private let faviconStore: FaviconStore
     private let historyStore: HistoryStore
     

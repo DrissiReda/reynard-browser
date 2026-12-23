@@ -77,9 +77,14 @@ final class BrowserWindowManager {
         window.browser.tabManager.discardAllTabs()
     }
     
+    /// Web app windows keep no tabs in the store, so they never count as a live browser window.
+    private func browserSceneIDs(_ sessions: some Sequence<UISceneSession>) -> Set<String> {
+        Set(sessions.map(\.persistentIdentifier).filter { !$0.hasPrefix("sceneID:com.apple.webapp-") })
+    }
+    
     private func removeDiscardedWindows() {
         tabStore.removeWindows(
-            notMatchingSceneIDs: Set(UIApplication.shared.openSessions.map(\.persistentIdentifier)),
+            notMatchingSceneIDs: browserSceneIDs(UIApplication.shared.openSessions),
             supportsMultipleScenes: UIApplication.shared.supportsMultipleScenes
         )
     }
@@ -94,7 +99,7 @@ final class BrowserWindowManager {
         }
         
         tabStore.removeWindows(
-            notMatchingSceneIDs: Set(UIApplication.shared.connectedScenes.map(\.session.persistentIdentifier)),
+            notMatchingSceneIDs: browserSceneIDs(UIApplication.shared.connectedScenes.map(\.session)),
             supportsMultipleScenes: UIApplication.shared.supportsMultipleScenes
         )
     }

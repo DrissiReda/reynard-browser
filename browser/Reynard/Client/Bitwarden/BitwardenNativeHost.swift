@@ -22,25 +22,25 @@ final class BitwardenNativeHost: AddonMessageDelegate, AddonPortDelegate {
     static let extensionID = "{446900e4-71c2-419f-a6a7-df9c091e268b}"
     static let nativeApp = "com.8bit.bitwarden"
 
+    /// One host for the app. Bitwarden's background script talks through the runtime dispatcher,
+    /// which keeps only a weak delegate: a per-window host would stop answering once its window closed.
+    static let shared = BitwardenNativeHost()
+
     private let store = BiometricKeyStore()
     private var ports: [ObjectIdentifier: AddonPort] = [:]
-    /// Shared AES and HMAC secret per extension appId, kept across that appId's messages.
-    private var secrets: [String: BitwardenSymmetricKey] = [:]
-
-    /// appIds seen per port, so their secrets can be dropped on disconnect.
-    private var portAppIds: [ObjectIdentifier: Set<String>] = [:]
-    private var runtimeRegistered = false
+    /// Shared AES and HMAC secret per port, set by that port's setupEncryption.
+    private var secrets: [ObjectIdentifier: BitwardenSymmetricKey] = [:]
     /// Callbacks waiting on a Face ID prompt, per userId. Concurrent requests share one prompt.
     private var unlockWaiters: [String: [(Bool, String?) -> Void]] = [:]
 
+    private init() {
+        // Bitwarden's biometric handshake runs in its background service worker,
+        // which has no tab session, so connectNative dispatches on the runtime dispatcher.
+        AddonRuntime.shared.setRuntimeAddonMessageDelegate(self, extensionID: Self.extensionID, nativeApp: Self.nativeApp)
+    }
+
     func register(for session: GeckoSession) {
         session.setAddonMessageDelegate(self, extensionID: Self.extensionID, nativeApp: Self.nativeApp)
-        // Bitwarden's biometric handshake runs in its background service worker,
-        // which has no tab session, so connectNative dispatches on the runtime
-        // dispatcher. We must register there too.
-        guard !runtimeRegistered else { return }
-        runtimeRegistered = true
-        AddonRuntime.shared.setRuntimeAddonMessageDelegate(self, extensionID: Self.extensionID, nativeApp: Self.nativeApp)
     }
 
     // MARK: - Port lifecycle
@@ -54,9 +54,8 @@ final class BitwardenNativeHost: AddonMessageDelegate, AddonPortDelegate {
     }
 
     func addonPortDidDisconnect(_ port: AddonPort) {
-        let id = ObjectIdentifier(port)
-        ports.removeValue(forKey: id)
-        for appId in portAppIds.removeValue(forKey: id) ?? [] { secrets.removeValue(forKey: appId) }
+        ports.removeValue(forKey: ObjectIdentifier(port))
+        secrets.removeValue(forKey: ObjectIdentifier(port))
     }
 
     // MARK: - Inbound
@@ -65,7 +64,6 @@ final class BitwardenNativeHost: AddonMessageDelegate, AddonPortDelegate {
         guard let outer = message as? [String: Any] else { return }
         let appId = outer["appId"] as? String ?? ""
         let inner = outer["message"]
-        portAppIds[ObjectIdentifier(port), default: []].insert(appId)
 
         // The handshake is plaintext.
         if let m = inner as? [String: Any], (m["command"] as? String) == "setupEncryption" {
@@ -73,7 +71,7 @@ final class BitwardenNativeHost: AddonMessageDelegate, AddonPortDelegate {
             return
         }
         // Everything else is an EncString.
-        guard let key = secrets[appId], let enc = BitwardenEncString(wire: inner),
+        guard let key = secrets[ObjectIdentifier(port)], let enc = BitwardenEncString(wire: inner),
               let pt = enc.decrypt(key: key),
               let payload = (try? JSONSerialization.jsonObject(with: pt)) as? [String: Any] else {
             // With no session secret or an undecryptable message, ask the extension to redo the handshake.
@@ -92,7 +90,7 @@ final class BitwardenNativeHost: AddonMessageDelegate, AddonPortDelegate {
             port.postMessage(["command": "invalidateEncryption", "appId": appId])
             return
         }
-        secrets[appId] = key
+        secrets[ObjectIdentifier(port)] = key
         port.postMessage([
             "appId": appId,
             "command": "setupEncryption",
@@ -120,7 +118,7 @@ final class BitwardenNativeHost: AddonMessageDelegate, AddonPortDelegate {
                            appId: appId, key: key, port: port)
             }
 
-        case "unlockWithBiometricsForUser", "biometricUnlock": // legacy name accepted
+        case "unlockWithBiometricsForUser":
             unlock(userId: userId, reason: "Unlock your Bitwarden vault") { ok, userKeyB64 in
                 var r: [String: Any] = ["command": command, "messageId": messageId as Any, "response": ok]
                 if ok, let userKeyB64 { r["userKeyB64"] = userKeyB64 }

@@ -12,7 +12,6 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     var window: UIWindow?
     private var browserWindow: BrowserWindow?
-    private var webAppLaunchPending = false
     private var isWebAppScene = false
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
@@ -94,12 +93,6 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneWillEnterForeground(_ scene: UIScene) {
         browserWindow?.setForeground(true)
-        // Opened from Reynard's own icon, so go back to the browser. A web clip
-        // launch re-enters web app mode in scene(_:openURLContexts:).
-        if !webAppLaunchPending && !isWebAppScene {
-            browserWindow?.browser.isStandalone = false
-        }
-        webAppLaunchPending = false
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
@@ -132,12 +125,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             return
         }
 
-        if let url = URL(string: input), WebApps.contains(url) {
-            webAppLaunchPending = true
-            browserWindow?.openWebApp(url)
-        } else {
-            browserWindow?.openExternalInput(input)
-        }
+        browserWindow?.openExternalInput(input)
     }
 
     /// Opens a link in the browser window, creating one when only web app windows are open.

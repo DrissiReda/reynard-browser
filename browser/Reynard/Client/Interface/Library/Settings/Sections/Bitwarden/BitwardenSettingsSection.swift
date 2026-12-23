@@ -136,6 +136,8 @@ final class BitwardenSettingsSection: NSObject {
 
     private static func describe(_ error: Error) -> String {
         switch error {
+        case BitwardenAuthError.server(400, let body) where body.contains("TwoFactorProviders"):
+            return NSLocalizedString("Accounts with two-step login are not supported.", comment: "")
         case BitwardenAuthError.server(let code, _):
             return code == 400 ? NSLocalizedString("Wrong email or master password.", comment: "") : "Server error \(code)."
         case BitwardenAuthError.unsupportedKdf:

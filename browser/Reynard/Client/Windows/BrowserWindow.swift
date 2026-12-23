@@ -64,14 +64,6 @@ final class BrowserWindow {
             rootViewController.sidebarCoordinator.openExternalInput(input)
         }
     }
-    
-    func openWebApp(_ url: URL) {
-        DispatchQueue.main.async { [self] in
-            rootViewController.loadViewIfNeeded()
-            rootViewController.sidebarCoordinator.loadContentIfNeeded()
-            browser.openWebApp(url)
-        }
-    }
 }
 
 private final class InteractionTrackingWindow: UIWindow {

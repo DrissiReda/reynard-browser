@@ -30,7 +30,6 @@ final class BrowserViewController: UIViewController {
     let webAppStartURL: URL?
     /// Used in the browser scene only. Maps each web app's start URL to the tab it opened in, so a
     /// relaunch of the web app returns to that tab and not to another tab of the same site.
-    var webAppTabIDs: [String: UUID] = [:]
     var webAppSplash: UIView?
     private lazy var promptCoordinator = PromptCoordinator(
         presenter: PromptPresenter(window: { [weak self] in self?.view.window }),

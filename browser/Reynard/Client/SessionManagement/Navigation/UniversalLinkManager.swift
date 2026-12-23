@@ -59,8 +59,9 @@ final class UniversalLinkManager {
         var isActive: Bool { Date().timeIntervalSince(start) < 10 }
     }
     private var chains: [ObjectIdentifier: HandoffChain] = [:]
-    // The last time Reynard opened an app for a web link, used as a loop guard.
-    private var lastHandoff: Date?
+    // The last time Reynard opened an app for a web link, used as a loop guard. Shared by all
+    // windows: the app may bounce the link back to another one.
+    private static var lastHandoff: Date?
     
     func decideHandoff(
         for request: LoadRequest,
@@ -137,7 +138,7 @@ final class UniversalLinkManager {
         if didOpen {
             failedHandoffs.remove(key)
             if !isCustomLink {
-                lastHandoff = Date()
+                Self.lastHandoff = Date()
                 chains.removeValue(forKey: ObjectIdentifier(session))
             }
         } else {
@@ -150,7 +151,7 @@ final class UniversalLinkManager {
     /// redirects to another site may. Skipped right after Reynard opened an app, which may be bouncing back.
     func allowRedirectHandoff(in session: GeckoSession, from url: URL) {
         guard let host = url.host,
-              lastHandoff.map({ Date().timeIntervalSince($0) >= 10 }) ?? true else {
+              Self.lastHandoff.map({ Date().timeIntervalSince($0) >= 10 }) ?? true else {
             return
         }
         chains[ObjectIdentifier(session)] = HandoffChain(originDomain: Self.baseDomain(host), start: Date())
@@ -177,7 +178,7 @@ final class UniversalLinkManager {
         guard await open(url, universalLinksOnly: true) else {
             return false
         }
-        lastHandoff = Date()
+        Self.lastHandoff = Date()
         chains.removeValue(forKey: sessionID)
         return true
     }
