@@ -74,7 +74,49 @@ index 276607268890..476f10694627 100644
    if (aCallerType != CallerType::System) {
      // If fingerprinting resistance is on, we will spoof this value. See
      // nsRFPService.h for details about spoofed values.
-@@ -614,6 +651,19 @@ bool Navigator::OnLine() {
+@@ -486,17 +523,39 @@ void Navigator::GetOscpu(nsAString& aOSCPU, CallerType aCallerType,
+   CopyASCIItoUTF16(oscpu, aOSCPU);
+ }
+ 
+-void Navigator::GetVendor(nsAString& aVendor) { aVendor.Truncate(); }
++// The Safari user agent override also needs Safari's vendor and productSub:
++// bot checks compare them with the user agent.
++static bool UsesSafariUserAgent(nsPIDOMWindowInner* aWindow) {
++  BrowsingContext* bc = aWindow ? aWindow->GetBrowsingContext() : nullptr;
++  if (!bc) {
++    return false;
++  }
++  nsAutoCString ua;
++  bc->GetCustomUserAgent(ua);
++  return FindInReadable("Safari/"_ns, ua) &&
++         !FindInReadable("Firefox/"_ns, ua) && !FindInReadable("Chrome/"_ns, ua);
++}
++
++void Navigator::GetVendor(nsAString& aVendor) {
++  aVendor.Truncate();
++  if (UsesSafariUserAgent(mWindow)) {
++    aVendor.AssignLiteral("Apple Computer, Inc.");
++  }
++}
+ 
+ void Navigator::GetVendorSub(nsAString& aVendorSub) { aVendorSub.Truncate(); }
+ 
+ void Navigator::GetProduct(nsAString& aProduct) {
+   aProduct.AssignLiteral("Gecko");
+ }
+ 
+ void Navigator::GetProductSub(nsAString& aProductSub) {
+   // Legacy build date hardcoded for backward compatibility (bug 776376)
+-  aProductSub.AssignLiteral(LEGACY_UA_GECKO_TRAIL);
++  if (UsesSafariUserAgent(mWindow)) {
++    aProductSub.AssignLiteral("20030107");
++  } else {
++    aProductSub.AssignLiteral(LEGACY_UA_GECKO_TRAIL);
++  }
+ }
+ 
+ nsMimeTypeArray* Navigator::GetMimeTypes(ErrorResult& aRv) {
+@@ -614,6 +673,19 @@ bool Navigator::OnLine() {
  
  void Navigator::GetBuildID(nsAString& aBuildID, CallerType aCallerType,
                             ErrorResult& aRv) const {
@@ -94,7 +136,7 @@ index 276607268890..476f10694627 100644
    if (aCallerType != CallerType::System) {
      // If fingerprinting resistance is on, we will spoof this value. See
      // nsRFPService.h for details about spoofed values.
-@@ -2053,6 +2092,18 @@ void Navigator::ClearPlatformCache() {
+@@ -2053,6 +2125,18 @@ void Navigator::ClearPlatformCache() {
    Navigator_Binding::ClearCachedPlatformValue(this);
  }
  
@@ -113,7 +155,7 @@ index 276607268890..476f10694627 100644
  void Navigator::ClearLanguageCache() {
    Navigator_Binding::ClearCachedLanguageValue(this);
    Navigator_Binding::ClearCachedLanguagesValue(this);
-@@ -2082,6 +2133,8 @@ nsresult Navigator::GetPlatform(nsAString& aPlatform, Document* aCallerDoc,
+@@ -2082,6 +2166,8 @@ nsresult Navigator::GetPlatform(nsAString& aPlatform, Document* aCallerDoc,
  #elif defined(XP_MACOSX)
    // Always return "MacIntel", even on ARM64 macOS like Safari does.
    aPlatform.AssignLiteral("MacIntel");

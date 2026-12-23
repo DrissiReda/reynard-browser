@@ -3,7 +3,7 @@ new file mode 100644
 index 000000000000..a5126d0cd8
 --- /dev/null
 +++ b/mobile/shared/modules/geckoview/FormFieldClassifier.sys.mjs
-@@ -0,0 +1,1426 @@
+@@ -0,0 +1,1434 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -1329,22 +1329,30 @@ index 000000000000..a5126d0cd8
 +}
 +
 +// Order matters: the first matching type wins, specific before generic.
++// Postal code goes before tel, and given name before family name: "Prénom"
++// ends in "nom", and \b treats "é" as a word boundary.
++const notTelLabels = new Set(["busca", "cep", "privat"]);
 +const contactMatchers = [
 +  ["email", emailLabels],
-+  ["tel", labelBlock("晚上電話", "pagerphone")],
 +  ["postal-code", labelBlock("郵遞區號", "zip")],
++  [
++    "tel",
++    labelBlock("晚上電話", "pagerphone").filter(label => !notTelLabels.has(label)),
++  ],
 +  ["country-name", labelBlock("國家或地區", "country")],
 +  ["address-level1", labelBlock("省", "state")],
 +  ["address-level2", labelBlock("縣∕市", "city")],
 +  ["address-line1", labelBlock("详细地址", "street")],
 +  ["organization", labelBlock("機關", "organization")],
++  // Turkish "ad" matches "ad_id" and "Ad blocker".
++  ["given-name", labelBlock("ім’я", "first").filter(label => label != "ad")],
 +  ["family-name", labelBlock("姓氏", "last")],
-+  ["given-name", labelBlock("ім’я", "first")],
 +  ["name", labelBlock("姓名", "fullname")],
 +].map(([type, labels]) => [type, [new FieldPatternMatcher(labels)]]);
 +
-+// Keyword lists have no "address line 2" group.
-+const ADDRESS_LINE2 = /\b(?:(?:address|addr|adresse|street|line)\s*(?:2|two)|apt|apartment|suite|unit|flat)\b/i;
++// Keyword lists have no "address line 2" group. Not bare unit/suite/flat:
++// "unit_price", "flat_rate" and French "suite" are no addresses.
++const ADDRESS_LINE2 = /\b(?:(?:address|addr|adresse|street|line)\s*(?:2|two)|apt|apartment)\b/i;
 +
 +const contactGuessCache = new WeakMap();
 +
