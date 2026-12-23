@@ -126,7 +126,7 @@ final class UpdatesSettingsSection {
     private var otherVersions: [[String: Any]] {
         let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         return BrowserUpdates.shared.feedVersions.filter {
-            ($0["version"] as? String) != current && $0["downloadURL"] is String
+            ($0["version"] as? String) != current && $0["downloadURL"] is String && BrowserUpdates.isSupportedOnDevice($0)
         }
     }
     
@@ -172,28 +172,38 @@ final class UpdatesSettingsSection {
         let expectedSize = latestEntry["size"] as? Int
         // One cached package per build, so a rollback never reuses another version's download.
         let version = (latestEntry["version"] as? String).map { $0 + "-" } ?? ""
-        if BrowserUpdates.shared.installedThroughTrollStore {
-            let packageFileName = version + (BrowserUpdates.shared.isJailbreakBuild ? "Reynard-Jailbroken.ipa" : "Reynard-TrollStore.tipa")
-            // TrollStore's own URL install (apple-magnifier://install?url=) failed on the phone with
-            // NSPOSIXErrorDomain 2 inside TrollStore's download task. Reynard downloads the package
-            // itself and hands the local file to TrollStore.
-            downloadUpdate(
+        let isTrollStore = BrowserUpdates.shared.installedThroughTrollStore
+        let packageFileName = version + (BrowserUpdates.shared.isJailbreakBuild ? "Reynard-Jailbroken.ipa" : isTrollStore ? "Reynard-TrollStore.tipa" : "Reynard.ipa")
+        let download = { [weak self, weak viewController] in
+            guard let self, let viewController else { return }
+            self.downloadUpdate(
                 from: packageURL,
                 fileName: packageFileName,
-                expectedSize: expectedSize,
-                message: NSLocalizedString("When the download finishes, TrollStore opens and installs the update.", comment: ""),
-                opensInTrollStore: true,
-                viewController: viewController
-            )
-        } else {
-            downloadUpdate(
-                from: packageURL,
-                fileName: version + "Reynard.ipa",
                 expectedSize: expectedSize,
                 message: NSLocalizedString("When the download finishes, choose the app that you used to sideload Reynard in the share sheet to install the update.", comment: ""),
                 viewController: viewController
             )
         }
+        // TrollStore downloads and installs the package itself. Without its URL scheme
+        // (turned off in TrollStore's settings), download here and offer the share sheet.
+        guard isTrollStore, let installURL = Self.trollStoreInstallURL(for: packageURLString) else {
+            download()
+            return
+        }
+        UIApplication.shared.open(installURL) { opened in
+            if !opened { download() }
+        }
+    }
+    
+    /// TrollStore reads the package URL as one query value. Every reserved character in it must be
+    /// percent-encoded: the feed URLs carry "?" and "&", and an unencoded "&" cuts the URL short, so
+    /// TrollStore downloaded the whole share folder instead of the package.
+    static func trollStoreInstallURL(for packageURLString: String) -> URL? {
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        guard let encoded = packageURLString.addingPercentEncoding(withAllowedCharacters: unreserved) else {
+            return nil
+        }
+        return URL(string: "apple-magnifier://install?url=" + encoded)
     }
     
     private func downloadUpdate(
@@ -201,14 +211,13 @@ final class UpdatesSettingsSection {
         fileName: String,
         expectedSize: Int?,
         message: String,
-        opensInTrollStore: Bool = false,
         viewController: UIViewController
     ) {
         // Use the temporary directory, because the package is not kept. BrowserUpdates also deletes it
         // at launch.
         let destinationURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
         if isDownloadedUpdateCurrent(at: destinationURL, expectedSize: expectedSize) {
-            installDownloadedUpdate(at: destinationURL, opensInTrollStore: opensInTrollStore, from: viewController)
+            shareDownloadedUpdate(at: destinationURL, from: viewController)
             return
         }
         
@@ -218,16 +227,29 @@ final class UpdatesSettingsSection {
         progressView.progress = 0
         
         let session = URLSession(configuration: .default)
-        let task = session.downloadTask(with: url) { [weak self, weak viewController, weak alert] location, _, error in
+        let task = session.downloadTask(with: url) { [weak self, weak viewController, weak alert] location, response, error in
             // The system deletes `location` when this handler returns, so move it before going async.
+            // An error page (expired share, missing file) must not reach the installer.
             let moveError: Error? = location.flatMap { location in
+                if let status = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) {
+                    return NSError(domain: NSURLErrorDomain, code: NSURLErrorBadServerResponse, userInfo: [
+                        NSLocalizedDescriptionKey: "HTTP \(status): " + HTTPURLResponse.localizedString(forStatusCode: status),
+                    ])
+                }
                 try? FileManager.default.removeItem(at: destinationURL)
                 do {
                     try FileManager.default.moveItem(at: location, to: destinationURL)
-                    return nil
                 } catch {
                     return error
                 }
+                let size = (try? FileManager.default.attributesOfItem(atPath: destinationURL.path))?[.size] as? NSNumber
+                if let expectedSize, size?.int64Value != Int64(expectedSize) {
+                    try? FileManager.default.removeItem(at: destinationURL)
+                    return NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotDecodeContentData, userInfo: [
+                        NSLocalizedDescriptionKey: NSLocalizedString("The downloaded update has the wrong size.", comment: ""),
+                    ])
+                }
+                return nil
             }
             DispatchQueue.main.async {
                 guard let self,
@@ -256,7 +278,7 @@ final class UpdatesSettingsSection {
                 }
                 
                 SettingsViewUtils.dismissPresentedAlert(alert, from: viewController) {
-                    self.installDownloadedUpdate(at: destinationURL, opensInTrollStore: opensInTrollStore, from: viewController)
+                    self.shareDownloadedUpdate(at: destinationURL, from: viewController)
                 }
             }
         }
@@ -293,46 +315,6 @@ final class UpdatesSettingsSection {
         }
         
         return cachedSize.int64Value == Int64(expectedSize)
-    }
-    
-    private func installDownloadedUpdate(at updateFileURL: URL, opensInTrollStore: Bool, from viewController: UIViewController) {
-        if opensInTrollStore, openInTrollStore(updateFileURL) {
-            // On a real device the private open can fail without an error, and TrollStore never comes
-            // to the front. If Reynard is still active after 3 seconds, the open failed, so offer the
-            // share sheet.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak viewController] in
-                guard UIApplication.shared.applicationState == .active, let self, let viewController else { return }
-                self.shareDownloadedUpdate(at: updateFileURL, from: viewController)
-            }
-            return
-        }
-        shareDownloadedUpdate(at: updateFileURL, from: viewController)
-    }
-    
-    /// Opens the package in TrollStore directly, like "Open in" from the share sheet,
-    /// through the private LSApplicationWorkspace. False when TrollStore is missing.
-    private func openInTrollStore(_ fileURL: URL) -> Bool {
-        guard let workspaceClass = NSClassFromString("LSApplicationWorkspace") as? NSObject.Type,
-              let workspace = workspaceClass.perform(NSSelectorFromString("defaultWorkspace"))?.takeUnretainedValue() as? NSObject else {
-            return false
-        }
-        let isInstalledSelector = NSSelectorFromString("applicationIsInstalled:")
-        let openSelector = NSSelectorFromString("operationToOpenResource:usingApplication:userInfo:")
-        guard workspace.responds(to: isInstalledSelector), workspace.responds(to: openSelector) else {
-            return false
-        }
-        typealias IsInstalled = @convention(c) (NSObject, Selector, NSString) -> Bool
-        typealias OpenResource = @convention(c) (NSObject, Selector, NSURL, NSString, NSDictionary?) -> Unmanaged<Operation>?
-        let isInstalled = unsafeBitCast(workspace.method(for: isInstalledSelector), to: IsInstalled.self)
-        let openResource = unsafeBitCast(workspace.method(for: openSelector), to: OpenResource.self)
-        for bundleID in ["com.opa334.TrollStore", "com.opa334.TrollStoreLite"] where isInstalled(workspace, isInstalledSelector, bundleID as NSString) {
-            guard let operation = openResource(workspace, openSelector, fileURL as NSURL, bundleID as NSString, nil)?.takeUnretainedValue() else {
-                continue
-            }
-            operation.start()
-            return true
-        }
-        return false
     }
     
     private func shareDownloadedUpdate(at updateFileURL: URL, from viewController: UIViewController) {

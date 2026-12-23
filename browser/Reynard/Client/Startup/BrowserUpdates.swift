@@ -67,7 +67,8 @@ final class BrowserUpdates: NSObject {
             guard let url = URL(string: Self.sourceURL),
                   let data = try? Data(contentsOf: url) else { return }
             
-            self.sourceData = data
+            // Settings reads it on the main thread.
+            DispatchQueue.main.async { self.sourceData = data }
             
             guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let apps = json["apps"] as? [[String: Any]],
@@ -121,7 +122,7 @@ final class BrowserUpdates: NSObject {
         return isVersion(version, greaterThan: currentVersion)
     }
     
-    private static func isSupportedOnDevice(_ entry: [String: Any]) -> Bool {
+    static func isSupportedOnDevice(_ entry: [String: Any]) -> Bool {
         guard let minOSVersion = entry["minOSVersion"] as? String else {
             return true
         }
