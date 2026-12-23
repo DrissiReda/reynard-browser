@@ -174,36 +174,49 @@ final class UpdatesSettingsSection {
         let version = (latestEntry["version"] as? String).map { $0 + "-" } ?? ""
         let isTrollStore = BrowserUpdates.shared.installedThroughTrollStore
         let packageFileName = version + (BrowserUpdates.shared.isJailbreakBuild ? "Reynard-Jailbroken.ipa" : isTrollStore ? "Reynard-TrollStore.tipa" : "Reynard.ipa")
-        let download = { [weak self, weak viewController] in
+        // On the phone, TrollStore's URL install (apple-magnifier://install?url=) failed inside its own
+        // download (NSPOSIXErrorDomain 2), and a package opened in TrollStore from the share sheet did
+        // nothing. So Reynard downloads the package and runs TrollStore's installer itself, as
+        // TrollStore's Install button does. Without the installer, the share sheet is left.
+        let helper = isTrollStore ? trollStoreHelperPath() : nil
+        let message = helper != nil
+            ? NSLocalizedString("When the download finishes, TrollStore installs the update.", comment: "")
+            : NSLocalizedString("When the download finishes, choose the app that you used to sideload Reynard in the share sheet to install the update.", comment: "")
+        downloadUpdate(from: packageURL, fileName: packageFileName, expectedSize: expectedSize, message: message, viewController: viewController) { [weak self, weak viewController] fileURL in
             guard let self, let viewController else { return }
-            self.downloadUpdate(
-                from: packageURL,
-                fileName: packageFileName,
-                expectedSize: expectedSize,
-                message: NSLocalizedString("When the download finishes, choose the app that you used to sideload Reynard in the share sheet to install the update.", comment: ""),
-                viewController: viewController
-            )
-        }
-        // TrollStore downloads and installs the package itself. Without its URL scheme
-        // (turned off in TrollStore's settings), download here and offer the share sheet.
-        guard isTrollStore, let installURL = Self.trollStoreInstallURL(for: packageURLString) else {
-            download()
-            return
-        }
-        UIApplication.shared.open(installURL) { opened in
-            if !opened { download() }
+            if let helper {
+                self.installWithTrollStore(fileURL, helper: helper, from: viewController)
+            } else {
+                self.shareDownloadedUpdate(at: fileURL, from: viewController)
+            }
         }
     }
     
-    /// TrollStore reads the package URL as one query value. Every reserved character in it must be
-    /// percent-encoded: the feed URLs carry "?" and "&", and an unencoded "&" cuts the URL short, so
-    /// TrollStore downloaded the whole share folder instead of the package.
-    static func trollStoreInstallURL(for packageURLString: String) -> URL? {
-        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        guard let encoded = packageURLString.addingPercentEncoding(withAllowedCharacters: unreserved) else {
-            return nil
+    private func installWithTrollStore(_ packageURL: URL, helper: String, from viewController: UIViewController) {
+        let alert = UIAlertController(title: NSLocalizedString("Installing Update", comment: ""), message: NSLocalizedString("TrollStore is installing the update.", comment: ""), preferredStyle: .alert)
+        viewController.present(alert, animated: true) {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let status = spawnRoot(helper, ["install", packageURL.path])
+                DispatchQueue.main.async { [weak self, weak viewController] in
+                    guard let viewController else { return }
+                    SettingsViewUtils.dismissPresentedAlert(alert, from: viewController) {
+                        // Like TrollStore: 182 (reboot required) and 184 (warning) still installed the app.
+                        if [0, 182, 184].contains(status) {
+                            let done = UIAlertController(title: NSLocalizedString("Update Installed", comment: ""), message: NSLocalizedString("Reopen Reynard to use the new version.", comment: ""), preferredStyle: .alert)
+                            done.addAction(UIAlertAction(title: NSLocalizedString("Close Reynard", comment: ""), style: .default) { _ in exit(0) })
+                            viewController.present(done, animated: true)
+                            return
+                        }
+                        let failed = UIAlertController(title: NSLocalizedString("Install Failed", comment: ""), message: String(format: NSLocalizedString("TrollStore's installer returned error %d. You can open the package in TrollStore instead.", comment: ""), status), preferredStyle: .alert)
+                        failed.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: ""), style: .cancel))
+                        failed.addAction(UIAlertAction(title: NSLocalizedString("Open In…", comment: ""), style: .default) { _ in
+                            self?.shareDownloadedUpdate(at: packageURL, from: viewController)
+                        })
+                        viewController.present(failed, animated: true)
+                    }
+                }
+            }
         }
-        return URL(string: "apple-magnifier://install?url=" + encoded)
     }
     
     private func downloadUpdate(
@@ -211,13 +224,14 @@ final class UpdatesSettingsSection {
         fileName: String,
         expectedSize: Int?,
         message: String,
-        viewController: UIViewController
+        viewController: UIViewController,
+        completion: @escaping (URL) -> Void
     ) {
         // Use the temporary directory, because the package is not kept. BrowserUpdates also deletes it
         // at launch.
         let destinationURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
         if isDownloadedUpdateCurrent(at: destinationURL, expectedSize: expectedSize) {
-            shareDownloadedUpdate(at: destinationURL, from: viewController)
+            completion(destinationURL)
             return
         }
         
@@ -278,7 +292,7 @@ final class UpdatesSettingsSection {
                 }
                 
                 SettingsViewUtils.dismissPresentedAlert(alert, from: viewController) {
-                    self.shareDownloadedUpdate(at: destinationURL, from: viewController)
+                    completion(destinationURL)
                 }
             }
         }

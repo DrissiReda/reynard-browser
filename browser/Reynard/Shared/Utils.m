@@ -21,6 +21,10 @@
 + (void)getAppLinkWithURL:(NSURL *)url completionHandler:(void (^)(id link, NSError *error))completion;
 @end
 
+@interface NSObject (ReynardAppProxy)
++ (id)applicationProxyForIdentifier:(NSString *)bundleID;
+@end
+
 @interface UIImage (ReynardAppIcon)
 + (UIImage *)_applicationIconImageForBundleIdentifier:(NSString *)bundleID format:(int)format scale:(CGFloat)scale;
 @end
@@ -59,9 +63,12 @@ int spawnRoot(NSString *path, NSArray<NSString *> *args) {
     
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
+#if !TARGET_OS_SIMULATOR
+    // The simulator has no personas: there the tool runs as the app's user.
     posix_spawnattr_set_persona_np(&attributes, 99, POSIX_SPAWN_PERSONA_FLAGS_OVERRIDE);
     posix_spawnattr_set_persona_uid_np(&attributes, 0);
     posix_spawnattr_set_persona_gid_np(&attributes, 0);
+#endif
     
     pid_t taskPID = 0;
     int spawnError = posix_spawn(&taskPID, path.fileSystemRepresentation, NULL, &attributes, argv, NULL);
@@ -81,6 +88,21 @@ int spawnRoot(NSString *path, NSArray<NSString *> *args) {
     } while (!WIFEXITED(status) && !WIFSIGNALED(status));
     
     return WEXITSTATUS(status);
+}
+
+NSString *trollStoreHelperPath(void) {
+    Class proxyClass = NSClassFromString(@"LSApplicationProxy");
+    if (![proxyClass respondsToSelector:@selector(applicationProxyForIdentifier:)]) return nil;
+    for (NSString *bundleID in @[@"com.opa334.TrollStore", @"com.opa334.TrollStoreLite"]) {
+        NSURL *bundleURL = nil;
+        @try {
+            id url = [[proxyClass applicationProxyForIdentifier:bundleID] valueForKey:@"bundleURL"];
+            if ([url isKindOfClass:NSURL.class]) bundleURL = url;
+        } @catch (NSException *exception) {}
+        NSString *helper = [bundleURL.path stringByAppendingPathComponent:@"trollstorehelper"];
+        if (helper && [NSFileManager.defaultManager isExecutableFileAtPath:helper]) return helper;
+    }
+    return nil;
 }
 
 void appLinkTargetName(NSURL *url, void (^completion)(NSString * _Nullable name, NSString * _Nullable bundleID)) {
